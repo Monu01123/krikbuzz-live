@@ -89,7 +89,6 @@ export async function createApp({
   if (env.REDIS_URL && dbPath === ':memory:') throw new Error('Redis hubs need a shared SQLite file.');
   const primary = env.SIMULATOR_ENABLED !== '0';
   const store = await openHubStore(dbPath);
-  const voice = createVoice(env);
   const live = new Set();
   let observedSeq = store.current().seq;
   let commentaryWork = Promise.resolve();
@@ -97,8 +96,9 @@ export async function createApp({
   let closing = false;
   let commentaryRetryAt = 0;
   const pendingAlerts = new Set();
-  let ai, auth, push, broker;
+  let ai, auth, push, broker, voice;
   try {
+    voice = createVoice(env);
     ai = createAi(env, request);
     auth = await createAuth(store.db, env);
     push = createWicketPush(store, env.PUSH_SUBJECT || 'mailto:dev@example.com', sendPush);
@@ -283,7 +283,7 @@ export async function createApp({
           return json(res, 200, store.readSnapshot(() => ({
             match: store.matches()[0], balls: store.recent(36), chat: store.chat(),
             leaderboard: store.leaderboard(), summary: store.latestSummary(), aiEnabled: ai.enabled,
-            ai: ai.configuration, voiceEnabled: voice.enabled,
+            ai: ai.configuration, voiceEnabled: voice.enabled, voiceModel: voice.enabled ? voice.model : null,
           })));
         }
       }

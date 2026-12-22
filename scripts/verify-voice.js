@@ -15,9 +15,13 @@ const work = await realpath(await mkdtemp(join(workParent, 'krikbuzz-voice-')));
 assert.equal(dirname(work), workParent);
 assert.ok(basename(work).startsWith('krikbuzz-voice-'));
 
+const misheardRate = process.argv.includes('--misheard-rate');
+const rateQuestion = misheardRate || process.argv.includes('--run-rate');
+const spokenQuestion = misheardRate ? 'What is done rate?' : rateQuestion ? 'What is the run rate?' : 'Who is the top scorer?';
+
 async function speechFixture() {
   if (process.env.VOICE_TEST_WAV) return resolve(process.env.VOICE_TEST_WAV);
-  if (process.platform !== 'win32') throw new Error('Set VOICE_TEST_WAV to a WAV of “Who is the top scorer?”.');
+  if (process.platform !== 'win32') throw new Error('Set VOICE_TEST_WAV to a WAV of “' + spokenQuestion + '”.');
   const file = join(work, 'question.wav');
   const script = [
     'Add-Type -AssemblyName System.Speech',
@@ -25,14 +29,15 @@ async function speechFixture() {
     '$format = [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(16000, "Sixteen", "Mono")',
     '$prompt = [System.Speech.Synthesis.PromptBuilder]::new()',
     '$prompt.AppendBreak([TimeSpan]::FromMilliseconds(450))',
-    '$prompt.AppendText("Who is the top scorer?")',
+    '$prompt.AppendText($env:KRIKBUZZ_TEST_QUESTION)',
     '$prompt.AppendBreak([TimeSpan]::FromMilliseconds(500))',
     '$voice.SetOutputToWaveFile($env:KRIKBUZZ_TEST_WAV, $format)',
     '$voice.Speak($prompt)',
     '$voice.Dispose()',
   ].join('\n');
   await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    env: { ...process.env, KRIKBUZZ_TEST_WAV: file }, windowsHide: true, timeout: 15_000,
+    env: { ...process.env, KRIKBUZZ_TEST_WAV: file, KRIKBUZZ_TEST_QUESTION: spokenQuestion },
+    windowsHide: true, timeout: 15_000,
   });
   return file;
 }
@@ -82,16 +87,21 @@ try {
   const recognition = await transcriptResponse;
   const transcript = await recognition.json();
   assert.equal(recognition.status(), 200, JSON.stringify(transcript));
-  assert.match(transcript.question, /top scor/i);
+  assert.match(transcript.question, rateQuestion ? /run rate/i : /top scor/i);
+  if (misheardRate) {
+    assert.match(transcript.transcript, /\bdone rate\b/i);
+    assert.equal(transcript.question, 'What is the run rate?');
+    assert.match(await page.$eval('#voice-status', node => node.textContent), /Heard .*done rate.*Asking .*run rate/i);
+  }
   const response = await answerResponse;
   const answer = await response.json();
   assert.equal(response.status(), 200);
   assert.equal(answer.source, 'scorecard');
   assert.equal(answer.seq, ball.seq);
-  assert.equal(answer.answer, ball.batter + ' leads with 4 runs.');
+  assert.equal(answer.answer, rateQuestion ? 'Mumbai is scoring at 24.00 runs per over.' : ball.batter + ' leads with 4 runs.');
   await page.waitForFunction(expected => document.getElementById('answer').textContent === expected, {}, answer.answer);
   assert.equal(await page.$eval('#question', input => input.value), transcript.question);
-  console.log('PASS microphone recording → local Whisper: ' + transcript.question);
+  console.log('PASS microphone recording → local ' + snapshot.voiceModel + ': ' + transcript.transcript);
   console.log('PASS Ask the Match (' + answer.classifiedBy + ', seq ' + answer.seq + '): ' + answer.answer);
 
   await page.$eval('#question', input => { input.value = 'What was the last word?'; });
@@ -101,6 +111,14 @@ try {
   await page.click('#ask-clarification');
   await page.waitForFunction(() => document.getElementById('answer').textContent.includes('Four runs off the bat.'));
   console.log('PASS the unclear phrase offers the last-ball question and the correction returns the recorded delivery.');
+
+  await page.$eval('#question', input => { input.value = 'What is done rate?'; });
+  await page.click('#ask-form button[type="submit"]');
+  await page.waitForFunction(() => {
+    const answer = document.getElementById('answer').textContent;
+    return answer.includes('Interpreted as “What is the run rate?”') && answer.includes('24.00 runs per over.');
+  });
+  console.log('PASS “What is done rate?” is interpreted as the current run rate and shows the correction.');
 
   const limitedBrowser = await context.newPage();
   await limitedBrowser.evaluateOnNewDocument(() => {

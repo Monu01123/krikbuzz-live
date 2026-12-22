@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { correctCricketPhrase } from './scorecard-question.js';
 import { HttpError } from './store.js';
 
 export const SAMPLE_RATE = 16_000;
@@ -35,7 +36,7 @@ export function createVoice(env) {
   }
 
   return {
-    enabled,
+    enabled, model: 'whisper-tiny.en',
     async transcribe(bytes) {
       if (!enabled) throw new HttpError(503, 'The local speech model is unavailable.');
       if (bytes.length < SAMPLE_RATE / 2 || bytes.length % 2 !== 0 || bytes.length > MAX_VOICE_BYTES) {
@@ -57,10 +58,10 @@ export function createVoice(env) {
         const stream = recognizer.createStream();
         stream.acceptWaveform({ samples, sampleRate: SAMPLE_RATE });
         const { text } = await recognizer.decodeAsync(stream);
-        const question = text.trim().replace(/\s+/g, ' ');
-        if (!/[\p{L}\p{N}]/u.test(question)) throw new HttpError(422, 'No question was heard. Try speaking again.');
-        if (question.length > 240) throw new HttpError(422, 'That question is too long. Try a shorter one.');
-        return { question };
+        const transcript = text.trim().replace(/\s+/g, ' ');
+        if (!/[\p{L}\p{N}]/u.test(transcript)) throw new HttpError(422, 'No question was heard. Try speaking again.');
+        if (transcript.length > 240) throw new HttpError(422, 'That question is too long. Try a shorter one.');
+        return { transcript, question: correctCricketPhrase(transcript, true) ?? transcript };
       } catch (error) {
         if (error instanceof HttpError) throw error;
         console.warn('Local speech recognition failed:', error.message);

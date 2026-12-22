@@ -115,8 +115,11 @@ Setup downloads the English Whisper Tiny model once. The **Ask by voice** shortc
 
 The browser sends 16 kHz mono audio to the local Krikbuzz server. Audio stays in memory and the model transcribes it locally. On the recommended Ollama setup, the question classification and scorecard answer also run locally. [Sherpa-ONNX Whisper Tiny English model](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/whisper/tiny.en.html)
 
+Wait for **Listening** before speaking. The app shows the raw transcript and a corrected question for a few known cricket mishearings, such as “done rate” becoming “run rate”. You can edit the question before asking again.
+
 ```powershell
 npm.cmd run verify:voice
+npm.cmd run verify:voice -- --run-rate
 ```
 
 The test asks “Who is the top scorer?” through the browser's microphone capture path using a WAV fixture and checks that the answer matches a fixed delivery in SQLite. On Windows it creates the fixture with the installed speech synthesizer. Set `VOICE_TEST_WAV` to supply your own WAV of that question or `VOICE_BROWSER_PATH` to select a Chrome or Edge executable.
@@ -138,7 +141,7 @@ All match examples use `demo`. JSON POSTs take `Content-Type: application/json`.
 | `GET /api/matches/demo/leaderboard` | Ranked fans by points, then exact picks |
 | `POST /api/matches/demo/chat` | Fan token and `{"text":"Great over!"}`. Blocked posts return 422. Rate-limited posts return 429. |
 | `POST /api/matches/demo/ask` | `{"question":"Who is the top scorer?"}` → answer and, for supported questions, the sequence used |
-| `POST /api/matches/demo/transcribe` | 16 kHz mono signed PCM16 little-endian, `Content-Type: application/octet-stream` → `{"question":"..."}` |
+| `POST /api/matches/demo/transcribe` | 16 kHz mono signed PCM16 little-endian, `Content-Type: application/octet-stream` → raw `transcript` and the `question` to submit |
 | `GET /api/matches/demo/push` | Public application-server key for the browser's push subscription |
 | `POST /api/matches/demo/push`, `DELETE /api/matches/demo/push` | Save or remove the opted-in browser subscription |
 | `POST /api/matches/demo/simulate` | Admin token. Immediately commits one delivery. |

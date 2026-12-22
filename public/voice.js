@@ -54,10 +54,13 @@ export function bindVoiceAsk({ button, status, transcribe, onQuestion }) {
     }
 
     button.disabled = true;
+    showStatus('Starting the microphone…');
     let microphone;
     let limit;
     try {
-      microphone = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+      microphone = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, autoGainControl: true, noiseSuppression: true, echoCancellation: true },
+      });
       recorder = new MediaRecorder(microphone);
       const parts = [];
       const finished = new Promise((resolve, reject) => {
@@ -67,14 +70,16 @@ export function bindVoiceAsk({ button, status, transcribe, onQuestion }) {
         recorder.addEventListener('stop', resolve, { once: true });
         recorder.addEventListener('error', event => reject(event.error), { once: true });
       });
+      recorder.addEventListener('start', () => {
+        limit = setTimeout(() => {
+          if (recorder.state === 'recording') recorder.stop();
+        }, MAX_SECONDS * 1000);
+        button.dataset.recording = 'true';
+        button.textContent = 'Stop recording';
+        button.disabled = false;
+        showStatus('Listening. Ask a short question in English.');
+      }, { once: true });
       recorder.start();
-      limit = setTimeout(() => {
-        if (recorder.state === 'recording') recorder.stop();
-      }, MAX_SECONDS * 1000);
-      button.dataset.recording = 'true';
-      button.textContent = 'Stop recording';
-      button.disabled = false;
-      showStatus('Listening. Ask a short question in English.');
 
       await finished;
       clearTimeout(limit);
@@ -83,8 +88,9 @@ export function bindVoiceAsk({ button, status, transcribe, onQuestion }) {
       button.dataset.recording = 'false';
       button.textContent = 'Ask by voice';
       showStatus('Transcribing on this device…');
-      const { question } = await transcribe(await encodePcm(parts, recorder.mimeType));
-      showStatus('Heard “' + question + '”');
+      const { transcript, question } = await transcribe(await encodePcm(parts, recorder.mimeType));
+      showStatus(transcript === question ? 'Heard “' + transcript + '”'
+        : 'Heard “' + transcript + '”. Asking “' + question + '”');
       onQuestion(question);
     } catch (error) {
       showStatus(error.name === 'NotAllowedError' ? 'Allow microphone access for this site in Chrome or Edge. You can also type your question.'

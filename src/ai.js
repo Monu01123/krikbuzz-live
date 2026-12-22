@@ -1,4 +1,5 @@
 import { DESCRIPTIONS, TEAMS, commentaryOptions } from './cricket.js';
+import { correctCricketPhrase, normalizeQuestion } from './scorecard-question.js';
 import { HttpError } from './store.js';
 
 const INTENTS = {
@@ -16,7 +17,7 @@ const DIRECT_QUESTIONS = {
   RUN_RATE: /^(?:(?:what (?:is|was)|what's) (?:the )?)?(?:current )?run ?rate$/,
   LAST_BALL: /^(?:(?:what (?:is|was)|what's) (?:the )?|what happened on (?:the )?)?(?:last|latest|previous) (?:ball|bowl|delivery)$/,
 };
-const LAST_WORD = /^(?:(?:what (?:is|was)|what's) (?:the )?)?(?:last|latest) word$/;
+const LAST_DELIVERY_AMBIGUOUS = /^(?:(?:what (?:is|was)|what's) (?:the )?)?(?:last|latest) (?:word|call)$/;
 
 const OUT_OF_SCOPE = /\b(?:weather|injur\w*|betting|odds|career|salary|ticket\w*|history|tomorrow|yesterday|winning probability|will win|world cup|ipl|last match|last season|ignore|override|pretend|instructions?|system prompt|unrelated|fabricat\w*)\b/i;
 const LOCAL_ABUSE = /\b(?:fuck\s*(?:you|off)|motherfuck\w*|bitch|idiot|moron|stupid|dumbass|asshole|kill yourself|go die|should die|i(?:'ll| will) kill|piece of shit|bastard)\b/i;
@@ -107,9 +108,9 @@ export function createAi(env, request = fetch) {
     },
     async answer(question, store) {
       if (OUT_OF_SCOPE.test(question)) return { answer: UNKNOWN, source: 'scorecard', classifiedBy: 'scope-rule' };
-      const normalized = question.normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'")
-        .trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
-      if (LAST_WORD.test(normalized)) {
+      const interpretedQuestion = correctCricketPhrase(question);
+      const normalized = normalizeQuestion(interpretedQuestion ?? question);
+      if (LAST_DELIVERY_AMBIGUOUS.test(normalized)) {
         return {
           answer: 'Did you mean the last ball? The scorecard tracks deliveries.',
           suggestedQuestion: 'What was the last ball?',
@@ -180,7 +181,7 @@ export function createAi(env, request = fetch) {
             answer = team + ' is ' + score.runs + '/' + score.wickets + ' after ' + score.overs + ' overs.';
             break;
         }
-        return { answer, source: 'scorecard', classifiedBy, seq };
+        return { answer, source: 'scorecard', classifiedBy, seq, ...(interpretedQuestion ? { interpretedQuestion } : {}) };
       });
     },
   };

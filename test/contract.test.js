@@ -10,6 +10,7 @@ import webPush from 'web-push';
 import { createAi } from '../src/ai.js';
 import { createApp } from '../src/server.js';
 import { openStore } from '../src/store.js';
+import { correctCricketPhrase } from '../src/scorecard-question.js';
 import { MAX_VOICE_BYTES } from '../src/voice.js';
 
 const single = { batRuns: 1, extraRuns: 0, wicket: false, kind: 'single' };
@@ -191,11 +192,25 @@ test('Ask answers quick questions directly and clarifies “last word”', async
     assert.equal(result.seq, ball.seq);
     assert.match(result.answer, match);
   }
+  const misheard = await ask('What is done rate?');
+  assert.equal(misheard.interpretedQuestion, 'What is the run rate?');
+  assert.equal(misheard.seq, ball.seq);
+  assert.match(misheard.answer, /6\.00 runs per over/);
   const unclear = await ask('What was the last word?');
   assert.match(unclear.answer, /Did you mean the last ball/);
   assert.equal(unclear.suggestedQuestion, 'What was the last ball?');
   assert.equal(unclear.seq, undefined);
+  assert.equal((await ask('What was the last call?')).suggestedQuestion, 'What was the last ball?');
   assert.equal(classifierCalls, 0);
+});
+
+test('voice repairs narrow cricket mishearings and preserves unrelated questions', () => {
+  assert.equal(correctCricketPhrase('What is done rate?', true), 'What is the run rate?');
+  assert.equal(correctCricketPhrase('What is the one rate?', true), 'What is the run rate?');
+  assert.equal(correctCricketPhrase('What is the current school?', true), 'What is the current score?');
+  assert.equal(correctCricketPhrase('How many visits have fallen?', true), 'How many wickets have fallen?');
+  assert.equal(correctCricketPhrase('What is the current school?'), null);
+  assert.equal(correctCricketPhrase('How many visits did the doctor make?', true), null);
 });
 
 test('only committed wickets send alerts and expired push subscriptions are removed', async t => {

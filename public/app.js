@@ -460,7 +460,7 @@ $('ask-form').addEventListener('submit', async event => {
     const data = await api(base + '/ask', {
       method: 'POST', data: { question: $('question').value }, timeout: 25_000,
     });
-    message('answer', data.answer);
+    message('answer', data.interpretedQuestion ? 'Interpreted as “' + data.interpretedQuestion + '” ' + data.answer : data.answer);
     if (data.suggestedQuestion) {
       const suggestion = $('ask-clarification');
       suggestion.textContent = data.suggestedQuestion;
