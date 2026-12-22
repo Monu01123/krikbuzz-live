@@ -25,9 +25,12 @@
   <main id="main">
     <div class="match-title">
       <div><p class="eyebrow">NIGHT LEAGUE <span>·</span> 5-OVER EXHIBITION</p><h1>Mumbai <span>vs</span> Chennai</h1><p class="venue">Wankhede Stadium, Mumbai</p></div>
-      <div id="wicket-alerts" hidden>
-        <button type="button" class="button subtle" id="wicket-alert-button">Enable wicket alerts</button>
-        <p class="message" id="wicket-alert-status" role="status"></p>
+      <div class="match-actions">
+        <a href="#ask-voice" class="button subtle">Ask by voice</a>
+        <div id="wicket-alerts" hidden>
+          <button type="button" class="button subtle" id="wicket-alert-button">Enable wicket alerts</button>
+          <p class="message" id="wicket-alert-status" role="status"></p>
+        </div>
       </div>
     </div>
     <section class="scorecard" aria-label="Live scoreboard">
@@ -82,7 +85,7 @@
         <section class="panel ask-panel" aria-labelledby="ask-heading">
           <div class="panel-head"><div><h2 id="ask-heading">Ask the match</h2><p>Answers from the live scorecard</p></div></div>
           <form class="inline-form" id="ask-form"><label class="sr-only" for="question">Question about the match</label><input id="question" maxlength="240" placeholder="Who is the top scorer?" required><button type="submit" class="button primary">Ask</button></form>
-          <button type="button" class="button subtle" id="ask-voice" hidden>Ask by voice</button>
+          <button type="button" class="button subtle" id="ask-voice" aria-describedby="voice-status">Ask by voice</button>
           <p class="message" id="voice-status" role="status"></p>
           <div class="suggestions" aria-label="Example questions"><button type="button" data-question="Who is the top scorer?">Top scorer</button><button type="button" data-question="What is the run rate?">Run rate</button><button type="button" data-question="What was the last ball?">Last ball</button></div>
           <p class="message answer" id="answer" role="status"></p>

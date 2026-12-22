@@ -67,7 +67,10 @@ try {
   const context = browser.defaultBrowserContext();
   await context.overridePermissions(origin, ['microphone']);
   const page = (await context.pages())[0];
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await page.goto(origin);
+  await page.click('.match-actions a[href="#ask-voice"]');
+  await page.waitForFunction(() => location.hash === '#ask-voice');
   await page.waitForSelector('#ask-voice', { visible: true });
   await page.click('#ask-voice');
   await page.waitForFunction(() => document.querySelector('#ask-voice').textContent === 'Stop recording');
@@ -90,6 +93,15 @@ try {
   assert.equal(await page.$eval('#question', input => input.value), transcript.question);
   console.log('PASS microphone recording → local Whisper: ' + transcript.question);
   console.log('PASS Ask the Match (' + answer.classifiedBy + ', seq ' + answer.seq + '): ' + answer.answer);
+
+  const limitedBrowser = await context.newPage();
+  await limitedBrowser.evaluateOnNewDocument(() => {
+    Object.defineProperty(Navigator.prototype, 'mediaDevices', { get: () => undefined });
+  });
+  await limitedBrowser.goto(origin);
+  await limitedBrowser.waitForSelector('#ask-voice', { visible: true });
+  await limitedBrowser.waitForFunction(() => document.getElementById('voice-status').textContent.includes('Chrome or Edge'));
+  console.log('PASS the voice control stays visible and offers guidance when microphone access is unavailable.');
 } finally {
   try {
     await browser?.close();

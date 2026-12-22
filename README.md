@@ -111,7 +111,7 @@ npm.cmd run setup:voice
 npm.cmd start
 ```
 
-Setup downloads the English Whisper Tiny model once. In a regular browser window, select **Ask by voice**, allow microphone access, and ask a short question. Select **Stop recording** or wait for the 12-second limit. The transcript appears in the question field and is submitted through the existing scorecard-grounded Ask route.
+Setup downloads the English Whisper Tiny model once. The **Ask by voice** shortcut beside the match title jumps to the microphone button. Select the button there, allow microphone access, and ask a short question. Select **Stop recording** or wait for the 12-second limit. The transcript appears in the question field and is submitted through the existing scorecard-grounded Ask route. If an in-app browser blocks microphone access, open the local match URL in a regular Chrome or Edge window.
 
 The browser sends 16 kHz mono audio to the local Krikbuzz server. Audio stays in memory and the model transcribes it locally. On the recommended Ollama setup, the question classification and scorecard answer also run locally. [Sherpa-ONNX Whisper Tiny English model](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/whisper/tiny.en.html)
 

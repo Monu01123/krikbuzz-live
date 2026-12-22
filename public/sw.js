@@ -1,4 +1,4 @@
-const CACHE = 'krikbuzz-shell-v3';
+const CACHE = 'krikbuzz-shell-v4';
 const SHELL = ['/', '/app.js', '/voice.js', '/app.css', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', event => {

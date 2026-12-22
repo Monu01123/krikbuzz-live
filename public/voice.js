@@ -22,6 +22,9 @@ async function encodePcm(parts, mimeType) {
 
 export function bindVoiceAsk({ button, status, transcribe, onQuestion }) {
   const supported = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder && window.AudioContext);
+  const unsupported = 'Microphone access is unavailable here. Open the match in Chrome or Edge, or type your question.';
+  const unavailable = 'The local speech model is unavailable. You can still type your question.';
+  let voiceEnabled;
   let recorder = null;
 
   function showStatus(text, error = false) {
@@ -29,7 +32,17 @@ export function bindVoiceAsk({ button, status, transcribe, onQuestion }) {
     status.classList.toggle('error', error);
   }
 
+  if (!supported) showStatus(unsupported, true);
+
   button.addEventListener('click', async () => {
+    if (!supported) {
+      showStatus(unsupported, true);
+      return;
+    }
+    if (voiceEnabled === false) {
+      showStatus(unavailable, true);
+      return;
+    }
     if (recorder) {
       button.disabled = true;
       if (recorder.state === 'recording') recorder.stop();
@@ -74,7 +87,7 @@ export function bindVoiceAsk({ button, status, transcribe, onQuestion }) {
       showStatus('');
       onQuestion(question);
     } catch (error) {
-      showStatus(error.name === 'NotAllowedError' ? 'Allow microphone access for this site to ask by voice.'
+      showStatus(error.name === 'NotAllowedError' ? 'Allow microphone access for this site in Chrome or Edge. You can also type your question.'
         : error.name === 'NotFoundError' ? 'Connect a microphone to ask by voice.'
           : error.message || 'Voice recording failed. Try again.', true);
     } finally {
@@ -87,5 +100,11 @@ export function bindVoiceAsk({ button, status, transcribe, onQuestion }) {
     }
   });
 
-  return enabled => { button.hidden = !supported || !enabled; };
+  return enabled => {
+    if (typeof enabled !== 'boolean') return;
+    voiceEnabled = enabled;
+    if (!supported) return;
+    if (!enabled) showStatus(unavailable, true);
+    else if (status.textContent === unavailable) showStatus('');
+  };
 }
