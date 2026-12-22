@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1114">
+  <meta name="description" content="The live Mumbai vs Chennai cricket match centre. Follow every ball, predict the next over, and ask about the match.">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+  <title>Krikbuzz Live | Match Centre</title>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the match</a>
+  <header class="topbar">
+    <div class="top-inner">
+      <a class="brand" href="/" aria-label="Krikbuzz Live home"><img src="/icon.svg" alt="" width="33" height="33">Krikbuzz<span>Live</span></a>
+      <div class="top-actions">
+        <div class="connection" id="connection" role="status"><i></i><span>Connecting</span></div>
+        <button id="auth-button" type="button" class="button subtle">Sign in</button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <div class="match-title"><p class="eyebrow">NIGHT LEAGUE <span>·</span> 5-OVER EXHIBITION</p><h1>Mumbai <span>vs</span> Chennai</h1><p class="venue">Wankhede Stadium, Mumbai</p></div>
+    <section class="scorecard" aria-label="Live scoreboard">
+      <div class="score-top"><span class="live-tag" id="score-status">CONNECTING</span><span id="innings">Innings —</span></div>
+      <div class="score-main">
+        <div class="team team-mum" id="team-mum"><span class="crest mum">MUM</span><strong>Mumbai</strong><span class="team-detail" id="mum-detail">—</span></div>
+        <div class="score-core"><div class="score" id="score">—</div><div class="overs" id="overs">Waiting for score</div></div>
+        <div class="team team-che" id="team-che"><span class="crest che">CHE</span><strong>Chennai</strong><span class="team-detail" id="che-detail">—</span></div>
+      </div>
+      <div class="score-meta">
+        <div><span>RUN RATE</span><strong id="rate">—</strong></div>
+        <div><span id="match-stat-label">LAST DELIVERY</span><strong id="match-stat">—</strong></div>
+        <div><span id="over-label">THIS OVER</span><div class="dot-list" id="this-over" aria-label="Deliveries this over">—</div></div>
+      </div>
+    </section>
+    <p id="page-error" class="message error" role="alert" hidden></p>
+    <div class="content-grid">
+      <div class="stack">
+        <section class="panel feed-panel" aria-labelledby="feed-heading">
+          <div class="panel-head"><div><h2 id="feed-heading">Ball by ball</h2><p>Every delivery as it happens</p></div><span class="live-tag muted" id="feed-status">SYNCING</span></div>
+          <details id="innings-summary" hidden><summary>Latest completed innings</summary><ol id="highlights"></ol></details>
+          <ol class="feed" id="feed"><li class="empty">Loading deliveries…</li></ol>
+        </section>
+        <section class="panel" aria-labelledby="chat-heading">
+          <div class="panel-head"><div><h2 id="chat-heading">Fan chat</h2><p>React with the match crowd</p></div></div>
+          <ol class="chat-list" id="chat" aria-label="Recent messages"><li class="empty">Loading messages…</li></ol>
+          <form id="chat-form" class="inline-form"><label class="sr-only" for="chat-input">Chat message</label><input id="chat-input" maxlength="300" placeholder="Share your reaction…" required><button class="button primary" type="submit">Send</button></form>
+          <p class="message" id="chat-status" role="status"></p>
+        </section>
+      </div>
+      <aside class="stack">
+        <section class="panel predict" aria-labelledby="predict-heading">
+          <div class="panel-head"><div><h2 id="predict-heading">Predict the over</h2><p id="predict-stage">Waiting for the next over</p></div><span class="window-tag" id="window-tag">WAITING</span></div>
+          <form id="predict-form">
+            <fieldset id="prediction-options" disabled>
+              <legend>How many runs will be scored?</legend>
+              <div class="buckets">
+                <label><input type="radio" name="bucket" value="0-5" required><span><strong>0–5</strong> runs</span></label>
+                <label><input type="radio" name="bucket" value="6-10"><span><strong>6–10</strong> runs</span></label>
+                <label><input type="radio" name="bucket" value="11+"><span><strong>11+</strong> runs</span></label>
+              </div>
+              <button class="button primary wide" type="submit" id="predict-submit">Lock prediction</button>
+            </fieldset>
+          </form>
+          <p class="predict-rules">10 points for an exact pick · 3 for an adjacent bucket</p>
+          <p class="message" id="predict-status" role="status"></p>
+        </section>
+        <section class="panel" aria-labelledby="leader-heading">
+          <div class="panel-head"><div><h2 id="leader-heading">Leaderboard</h2><p>Points from completed overs</p></div></div>
+          <ol class="leader-list" id="leaderboard"><li class="empty">Loading rankings…</li></ol>
+        </section>
+        <section class="panel ask-panel" aria-labelledby="ask-heading">
+          <div class="panel-head"><div><h2 id="ask-heading">Ask the match</h2><p>Answers from the live scorecard</p></div></div>
+          <form class="inline-form" id="ask-form"><label class="sr-only" for="question">Question about the match</label><input id="question" maxlength="240" placeholder="Who is the top scorer?" required><button type="submit" class="button primary">Ask</button></form>
+          <div class="suggestions" aria-label="Example questions"><button type="button" data-question="Who is the top scorer?">Top scorer</button><button type="button" data-question="What is the run rate?">Run rate</button><button type="button" data-question="What was the last ball?">Last ball</button></div>
+          <p class="message answer" id="answer" role="status"></p>
+        </section>
+      </aside>
+    </div>
+    <footer>Simulated match · Scores update every few seconds</footer>
+  </main>
+  <dialog id="account" aria-labelledby="account-title">
+    <div class="dialog-head"><h2 id="account-title">Sign in</h2><button type="button" class="button subtle" id="close-account" aria-label="Close account dialog">✕</button></div>
+    <p id="account-description">Make predictions and join fan chat.</p>
+    <form id="account-form">
+      <label id="name-field" hidden>Display name<input name="name" maxlength="48" autocomplete="nickname"></label>
+      <label>Email<input name="email" type="email" autocomplete="email" required></label>
+      <label>Password<input name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required></label>
+      <button class="button primary wide" id="account-submit" type="submit">Sign in</button>
+    </form>
+    <button class="button subtle wide" id="account-toggle" type="button">Create an account</button>
+    <button class="button subtle wide" id="logout" type="button" hidden>Sign out</button>
+    <p id="account-status" class="message" role="status"></p>
+  </dialog>
+</body>
+</html>
