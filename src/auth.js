@@ -61,8 +61,14 @@ export async function createAuth(db, env) {
     if (!env.ADMIN_EMAIL || !env.ADMIN_PASSWORD) throw new Error('Set both ADMIN_EMAIL and ADMIN_PASSWORD.');
     const email = normalizeEmail(env.ADMIN_EMAIL);
     const existing = readUser.get(email);
-    if (!existing) await createUser(email, env.ADMIN_PASSWORD, 'Demo Admin', 'admin');
-    else if (existing.role !== 'admin') throw new Error('ADMIN_EMAIL belongs to an existing fan.');
+    if (!existing) {
+      try {
+        await createUser(email, env.ADMIN_PASSWORD, 'Demo Admin', 'admin');
+      } catch (error) {
+        // The second hub can start while the first is hashing the same seed account.
+        if (error.status !== 409 || readUser.get(email)?.role !== 'admin') throw error;
+      }
+    } else if (existing.role !== 'admin') throw new Error('ADMIN_EMAIL belongs to an existing fan.');
   }
 
   function newSession(user) {
@@ -100,24 +106,5 @@ export async function createAuth(db, env) {
       this.require(request);
       db.prepare('DELETE FROM sessions WHERE digest = ?').run(digest(request.headers.authorization.slice(7)));
     },
-  };
-}
-
-export function rateLimiter(maximum, interval) {
-  const buckets = new Map();
-  const reap = setInterval(() => {
-    const cutoff = Date.now() - interval;
-    for (const [key, times] of buckets) if (times.at(-1) <= cutoff) buckets.delete(key);
-  }, interval).unref();
-
-  return {
-    take(key) {
-      const now = Date.now();
-      const times = (buckets.get(key) ?? []).filter(time => time > now - interval);
-      if (times.length >= maximum) throw new HttpError(429, 'Too many requests. Wait a moment and try again.');
-      times.push(now);
-      buckets.set(key, times);
-    },
-    close: () => clearInterval(reap),
   };
 }

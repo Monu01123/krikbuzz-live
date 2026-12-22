@@ -54,6 +54,43 @@ The AI check also finishes the fixture innings. It verifies that the model selec
 
 For the browser check, open two windows, create a fan, place a prediction, and wait for the next over to complete. Send chat and watch it appear in the other window. Ask **Who is the top scorer?**, then **What is the weather?**. Reload at a narrow viewport, go offline with developer tools, and reload again to see the cached score labelled offline. Re-enable the network to catch up.
 
+### Redis fan-out across two local instances
+
+Start Docker Desktop and run a local Redis broker. An existing Redis instance is fine. If it uses another address, set `REDIS_URL` before running the test.
+
+```powershell
+docker run --rm -d --name krikbuzz-redis-local -p 127.0.0.1:6379:6379 redis:7-alpine
+npm.cmd run verify:redis
+```
+
+The test starts two Node processes on ephemeral ports with a temporary database and channel. It compares the same deliveries across 25 clients per hub, drops one Redis notification, and reconnects a client from A to B after 140 missed deliveries. It verifies that those 140 frames arrive once and in sequence before live delivery resumes. It also verifies chat fan-out and the shared rate limit.
+
+To run the interactive demo, start these commands from the project directory in two PowerShell terminals. Keep the same SQLite file, Redis URL, and Redis channel in both terminals. The simulator and commentary worker run on A.
+
+**Terminal A**
+
+```powershell
+$env:HOST = '127.0.0.1'
+$env:PORT = '3000'
+$env:REDIS_URL = 'redis://127.0.0.1:6379'
+$env:SIMULATOR_ENABLED = '1'
+npm.cmd start
+```
+
+**Terminal B**
+
+```powershell
+$env:HOST = '127.0.0.1'
+$env:PORT = '3001'
+$env:REDIS_URL = 'redis://127.0.0.1:6379'
+$env:SIMULATOR_ENABLED = '0'
+npm.cmd start
+```
+
+Open [hub A](http://127.0.0.1:3000) and [hub B](http://127.0.0.1:3001). A delivery commits to SQLite before its sequence is published. The receiving hub reads the committed tail in order and skips frames each socket already received during replay. It also checks the database tail periodically so a missed Redis notification can be repaired. Client reconnects can use either hub because the replay history is shared. [Redis Pub/Sub delivery semantics](https://redis.io/docs/latest/develop/pubsub/)
+
+Both hubs currently run on one machine, where SQLite WAL can coordinate access to the same local file. A deployment across separate machines needs shared storage such as Postgres and a designated simulator. The Render Blueprint still starts a single instance.
+
 ## API contract
 
 All match examples use `demo`. JSON POSTs take `Content-Type: application/json`. Protected routes take `Authorization: Bearer <token>`. Over numbers start at 1. Use the response's `window.innings` and `window.over` for predictions. The internal innings ID increases across exhibitions while the UI shows innings 1 or 2 within the current exhibition.
@@ -83,7 +120,7 @@ Events for commentary, chat, leaderboard and innings summaries have their own `t
 | 4–8 min | Disconnect one client while another stays live. Show its cursor and ordered replay on reconnect. | `store.js` commits the ball and score in one transaction. `server.js` reads the range after the cursor in batches of 128. The final tail check and live registration happen in one JavaScript turn. |
 | 8–11 min | Sign up, submit a pick twice, then watch a completed over settle. | The SQLite primary key enforces one pick per user, innings and over. The transaction checks the window and writes the prediction. The delivery transaction settles the over. |
 | 11–15 min | Ask for the top scorer, then ask a question outside the match. Post one allowed chat message and one blocked message. | `ai.js` classifies questions into approved queries. Numbers and player names come from SQLite. Commentary reads only delivery facts and reaches fans in a separate event. |
-| 15–18 min | Show the test output and discuss load. | At 100,000 fans, per-socket buffers, outbound bandwidth and reconnect bursts matter first. The current hub caps sessions at 1,000. Move storage to Postgres, retain one simulator writer, and publish committed sequences via Redis to multiple edge hubs. Keep durable replay in the database because pub/sub is transient. |
+| 15–18 min | Show the two-hub Redis test and discuss load. | At 100,000 fans, per-socket buffers, outbound bandwidth and reconnect bursts matter first. Each current hub caps sessions at 1,000. Keep one simulator and use shared Postgres for replay when the hubs move to separate machines. |
 | 18–20 min | Show offline reload and explain which conditions you verified. | The worker caches the public shell. The browser caches the last scorecard locally and resumes from the saved sequence. |
 
 ## Five-session plan for Round 2
@@ -106,4 +143,4 @@ A continuous 2.5-second simulator can make about 34,560 commentary requests per 
 
 Before submitting, rerun `verify:live` on the public HTTPS origin and verify that fresh deliveries transition to `commentarySource: "ai"`. Exercise the chat, predictions, moderation and Ask routes on that same origin. Keep the service available through judging.
 
-The current deployment path runs one app instance with SQLite. Horizontal WebSocket fan-out with Redis, wicket push notifications, and voice input are outside this build.
+The current deployment path runs one app instance with SQLite. The local two-hub configuration verifies Redis fan-out. Wicket push notifications and voice input are outside this build.

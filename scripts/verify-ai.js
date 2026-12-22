@@ -21,7 +21,7 @@ const deliveries = [
 const fixtures = [...deliveries, dot].values();
 const env = {
   ...process.env, LLM_PROVIDER: process.env.LLM_PROVIDER || 'ollama', REQUIRE_LLM: '1',
-  ADMIN_EMAIL: '', ADMIN_PASSWORD: '',
+  ADMIN_EMAIL: '', ADMIN_PASSWORD: '', REDIS_URL: '', SIMULATOR_ENABLED: '1',
 };
 const waitMs = Number(env.LLM_TIMEOUT_MS || 20_000) + 3000;
 const app = await createApp({

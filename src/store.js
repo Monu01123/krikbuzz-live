@@ -13,8 +13,9 @@ export class HttpError extends Error {
 export function openStore(path) {
   if (path !== ':memory:') mkdirSync(dirname(resolve(path)), { recursive: true });
   const db = new DatabaseSync(path);
-  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON;');
-  db.exec(`
+  try {
+    db.exec('PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;');
+    db.exec(`
     CREATE TABLE IF NOT EXISTS match_state (
       id TEXT PRIMARY KEY, seq INTEGER NOT NULL, state TEXT NOT NULL
     );
@@ -24,6 +25,7 @@ export function openStore(path) {
       payload TEXT NOT NULL, commentary TEXT NOT NULL, ai_state TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS balls_innings ON balls(innings, seq);
+    CREATE INDEX IF NOT EXISTS balls_ai_pending ON balls(seq) WHERE ai_state = 'pending';
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
       password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('fan','admin'))
@@ -44,11 +46,20 @@ export function openStore(path) {
     CREATE TABLE IF NOT EXISTS innings_summaries (
       innings INTEGER PRIMARY KEY, highlights TEXT NOT NULL, source TEXT NOT NULL
     );
-  `);
-  db.prepare('INSERT OR IGNORE INTO match_state VALUES (?, 0, ?)').run(MATCH.id, JSON.stringify(newInnings()));
+    CREATE TABLE IF NOT EXISTS request_attempts (
+      bucket TEXT NOT NULL, subject TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS attempts_by_subject ON request_attempts(bucket, subject, created_at);
+    CREATE INDEX IF NOT EXISTS attempts_by_time ON request_attempts(created_at);
+    `);
+    db.prepare('INSERT OR IGNORE INTO match_state VALUES (?, 0, ?)').run(MATCH.id, JSON.stringify(newInnings()));
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 
-  function transaction(work) {
-    db.exec('BEGIN IMMEDIATE');
+  function transaction(work, begin = 'BEGIN IMMEDIATE') {
+    db.exec(begin);
     try {
       const result = work();
       db.exec('COMMIT');
@@ -76,7 +87,9 @@ export function openStore(path) {
   const replay = db.prepare('SELECT payload, commentary, ai_state FROM balls WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?');
   const recent = db.prepare('SELECT payload, commentary, ai_state FROM balls ORDER BY seq DESC LIMIT ?');
   const pending = db.prepare("SELECT payload, commentary, ai_state FROM balls WHERE ai_state = 'pending' ORDER BY seq LIMIT 1");
-  db.exec("CREATE INDEX IF NOT EXISTS balls_ai_pending ON balls(seq) WHERE ai_state = 'pending'");
+  const countAttempts = db.prepare('SELECT COUNT(*) AS used FROM request_attempts WHERE bucket = ? AND subject = ? AND created_at > ?');
+  const addAttempt = db.prepare('INSERT INTO request_attempts VALUES (?, ?, ?)');
+  const purgeAttempts = db.prepare('DELETE FROM request_attempts WHERE created_at <= ?');
 
   function current() {
     const row = readState.get(MATCH.id);
@@ -175,6 +188,16 @@ export function openStore(path) {
 
   return {
     db, current, addBall, addPrediction,
+    readSnapshot: work => transaction(work, 'BEGIN'),
+    takeRateLimit(bucket, key, maximum, interval) {
+      transaction(() => {
+        const now = Date.now();
+        purgeAttempts.run(now - 60_000);
+        const { used } = countAttempts.get(bucket, String(key), now - interval);
+        if (used >= maximum) throw new HttpError(429, 'Too many requests. Wait a moment and try again.');
+        addAttempt.run(bucket, String(key), now);
+      });
+    },
     matches() {
       const { seq, state } = current();
       return [{ ...MATCH, seq, innings: state.innings, score: scoreOf(state), window: predictionWindows(state)[0] ?? null }];

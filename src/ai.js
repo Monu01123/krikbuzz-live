@@ -121,50 +121,50 @@ export function createAi(env, request = fetch) {
         intent = Object.entries(INTENTS).find(([, pattern]) => pattern.test(question))?.[0];
       }
       if (!intent) return { answer: UNKNOWN, source: 'scorecard', classifiedBy };
-      const match = store.matches()[0];
-      const { score, innings, seq } = match;
-      const team = TEAMS.find(team => team.code === score.batting).name;
-      const stats = () => store.inningsStats(innings);
-      const firstInnings = innings - score.inningsNumber + 1;
-      let answer;
-      switch (intent) {
-        case 'TOP_SCORER': {
-          const leaders = store.topScorers(firstInnings, innings);
-          const top = leaders[0];
-          if (!top) answer = 'No batter has scored a run in this match yet.';
-          else {
-            const names = leaders.filter(row => row.runs === top.runs).map(row => row.batter);
-            answer = names.join(' and ') + (names.length > 1 ? ' are tied on ' : ' leads with ') + top.runs + ' runs.';
+      return store.readSnapshot(() => {
+        const { score, innings, seq } = store.matches()[0];
+        const team = TEAMS.find(team => team.code === score.batting).name;
+        const firstInnings = innings - score.inningsNumber + 1;
+        let answer;
+        switch (intent) {
+          case 'TOP_SCORER': {
+            const leaders = store.topScorers(firstInnings, innings);
+            const top = leaders[0];
+            if (!top) answer = 'No batter has scored a run in this match yet.';
+            else {
+              const names = leaders.filter(row => row.runs === top.runs).map(row => row.batter);
+              answer = names.join(' and ') + (names.length > 1 ? ' are tied on ' : ' leads with ') + top.runs + ' runs.';
+            }
+            break;
           }
-          break;
+          case 'RUN_RATE':
+            answer = score.legalBalls ? team + ' is scoring at ' + score.runRate.toFixed(2) + ' runs per over.'
+              : 'The run rate is available after the first legal ball.';
+            break;
+          case 'WICKETS':
+            answer = team + ' has lost ' + score.wickets + ' wickets in this innings.';
+            break;
+          case 'TARGET':
+            answer = score.target === null ? 'The target will be set when the first innings ends.'
+              : team + ' is chasing ' + score.target + ' and needs ' + Math.max(0, score.target - score.runs) + ' more runs.';
+            break;
+          case 'LAST_BALL': {
+            const ball = store.recent(1)[0];
+            answer = ball ? ball.label + ' · ' + ball.batter + ' to face ' + ball.bowler + '. ' + DESCRIPTIONS[ball.kind]
+              : 'The first ball has yet to be bowled.';
+            break;
+          }
+          case 'BOUNDARIES': {
+            const { fours, sixes } = store.inningsStats(innings);
+            answer = team + ' has hit ' + (fours ?? 0) + ' fours and ' + (sixes ?? 0) + ' sixes this innings.';
+            break;
+          }
+          case 'SCORE':
+            answer = team + ' is ' + score.runs + '/' + score.wickets + ' after ' + score.overs + ' overs.';
+            break;
         }
-        case 'RUN_RATE':
-          answer = score.legalBalls ? team + ' is scoring at ' + score.runRate.toFixed(2) + ' runs per over.'
-            : 'The run rate is available after the first legal ball.';
-          break;
-        case 'WICKETS':
-          answer = team + ' has lost ' + score.wickets + ' wickets in this innings.';
-          break;
-        case 'TARGET':
-          answer = score.target === null ? 'The target will be set when the first innings ends.'
-            : team + ' is chasing ' + score.target + ' and needs ' + Math.max(0, score.target - score.runs) + ' more runs.';
-          break;
-        case 'LAST_BALL': {
-          const ball = store.recent(1)[0];
-          answer = ball ? ball.label + ' · ' + ball.batter + ' to face ' + ball.bowler + '. ' + DESCRIPTIONS[ball.kind]
-            : 'The first ball has yet to be bowled.';
-          break;
-        }
-        case 'BOUNDARIES': {
-          const { fours, sixes } = stats();
-          answer = team + ' has hit ' + (fours ?? 0) + ' fours and ' + (sixes ?? 0) + ' sixes this innings.';
-          break;
-        }
-        case 'SCORE':
-          answer = team + ' is ' + score.runs + '/' + score.wickets + ' after ' + score.overs + ' overs.';
-          break;
-      }
-      return { answer, source: 'scorecard', classifiedBy, seq };
+        return { answer, source: 'scorecard', classifiedBy, seq };
+      });
     },
   };
 }

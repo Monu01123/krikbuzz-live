@@ -1,11 +1,13 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createAi } from './ai.js';
-import { createAuth, rateLimiter } from './auth.js';
+import { createAuth } from './auth.js';
 import { BUCKETS, DESCRIPTIONS, MATCH, MAX_OVERS, generateOutcome } from './cricket.js';
+import { connectBroker } from './redis.js';
 import { HttpError, openStore } from './store.js';
 
 const staticFiles = new Map([
@@ -60,34 +62,93 @@ function requiredText(input, max, label) {
   return input.trim();
 }
 
+async function openHubStore(path) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return openStore(path);
+    } catch (error) {
+      // Starting both hubs against a new file can race the first WAL activation.
+      if (error.errcode !== 5 || attempt >= 4) throw error;
+      await sleep(50 * (attempt + 1));
+    }
+  }
+}
+
 export async function createApp({
   env = process.env, dbPath = env.DB_PATH || './data/krikbuzz.sqlite',
   interval = 2500, outcome = generateOutcome, request = fetch,
 } = {}) {
-  const store = openStore(dbPath);
-  const ai = createAi(env, request);
-  const auth = await createAuth(store.db, env);
-  const authLimit = rateLimiter(25, 60_000);
-  const chatLimit = rateLimiter(5, 10_000);
-  const askLimit = rateLimiter(20, 60_000);
-  const adminLimit = rateLimiter(20, 10_000);
-  const hub = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
+  if (env.REDIS_URL && dbPath === ':memory:') throw new Error('Redis hubs need a shared SQLite file.');
+  const primary = env.SIMULATOR_ENABLED !== '0';
+  const store = await openHubStore(dbPath);
   const live = new Set();
+  let observedSeq = store.current().seq;
   let commentaryWork = Promise.resolve();
   let aiBusy = false;
   let closing = false;
   let commentaryRetryAt = 0;
+  let ai, auth, broker;
+  try {
+    ai = createAi(env, request);
+    auth = await createAuth(store.db, env);
+    if (env.REDIS_URL) {
+      broker = await connectBroker(env.REDIS_URL, env.REDIS_CHANNEL || 'krikbuzz:demo', receive);
+    }
+  } catch (error) {
+    store.db.close();
+    throw error;
+  }
+  const hub = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
 
-  function publish(message) {
+  function fanOut(message) {
     const payload = JSON.stringify(message);
     for (const socket of live) {
       if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 256_000) socket.terminate();
-      else socket.send(payload);
+      else if (message.type !== 'ball' || message.seq > socket.lastSeq) {
+        socket.send(payload);
+        if (message.type === 'ball') socket.lastSeq = message.seq;
+      }
+    }
+  }
+
+  function reconcileBalls() {
+    if (closing) return;
+    const through = store.current().seq;
+    if (through <= observedSeq) return;
+    if (!live.size) {
+      observedSeq = through;
+      return;
+    }
+    for (const ball of store.balls(observedSeq, through, 128)) {
+      fanOut(ball);
+      observedSeq = ball.seq;
+    }
+    if (observedSeq < through) setImmediate(reconcileBalls);
+  }
+
+  function receive(event) {
+    if (closing) return;
+    if (event.type === 'ball') {
+      // Pub/sub signals a commit. Only the database supplies ordered ball frames.
+      if (event.seq > observedSeq) reconcileBalls();
+      if (primary) setImmediate(processCommentary);
+    } else if (['chat', 'leaderboard', 'commentary', 'innings-summary'].includes(event.type)) {
+      fanOut(event);
+    }
+  }
+
+  function publish(message) {
+    if (broker && message.type === 'ball') {
+      reconcileBalls();
+      broker.publish({ type: 'ball', seq: message.seq });
+    } else {
+      fanOut(message);
+      broker?.publish(message);
     }
   }
 
   function processCommentary() {
-    if (!ai.enabled || aiBusy || closing) return;
+    if (!primary || !ai.enabled || aiBusy || closing) return;
     const pending = store.pending();
     const pendingSummary = !pending && store.pendingSummary();
     if (!pending && !pendingSummary) return;
@@ -182,7 +243,7 @@ export async function createApp({
       if (method === 'GET' && path === '/api/health') return json(res, 200, { status: 'ok' });
       if (method === 'GET' && path === '/api/matches') return json(res, 200, { matches: store.matches() });
       if (method === 'POST' && (path === '/api/auth/signup' || path === '/api/auth/login')) {
-        authLimit.take(ip);
+        store.takeRateLimit('auth', ip, 25, 60_000);
         const input = await body(req);
         return path.endsWith('/signup') ? json(res, 201, await auth.signup(input)) : json(res, 200, await auth.login(input));
       }
@@ -199,17 +260,17 @@ export async function createApp({
         if (endpoint === 'chat') return json(res, 200, { messages: store.chat() });
         if (endpoint === 'predictions') return json(res, 200, { predictions: store.predictions(auth.require(req)) });
         if (endpoint === 'state') {
-          return json(res, 200, {
+          return json(res, 200, store.readSnapshot(() => ({
             match: store.matches()[0], balls: store.recent(36), chat: store.chat(),
             leaderboard: store.leaderboard(), summary: store.latestSummary(), aiEnabled: ai.enabled,
             ai: ai.configuration,
-          });
+          })));
         }
       }
       if (method === 'POST') {
         if (endpoint === 'simulate') {
           const admin = auth.require(req, 'admin');
-          adminLimit.take(admin.id);
+          store.takeRateLimit('admin', admin.id, 20, 10_000);
           req.resume();
           return json(res, 200, { ball: simulate() });
         }
@@ -223,7 +284,7 @@ export async function createApp({
         }
         if (endpoint === 'chat') {
           const user = auth.require(req);
-          chatLimit.take(user.id);
+          store.takeRateLimit('chat', user.id, 5, 10_000);
           const text = requiredText((await body(req)).text, 300, 'Message');
           if (/\p{Cc}/u.test(text)) throw new HttpError(400, 'Messages must fit on one line.');
           if (!await ai.moderate(text)) throw new HttpError(422, 'This message was blocked by moderation.');
@@ -232,7 +293,7 @@ export async function createApp({
           return json(res, 201, { message });
         }
         if (endpoint === 'ask') {
-          askLimit.take(ip);
+          store.takeRateLimit('ask', ip, 20, 60_000);
           const question = requiredText((await body(req)).question, 240, 'Question');
           return json(res, 200, await ai.answer(question, store));
         }
@@ -275,9 +336,10 @@ export async function createApp({
             ws.send(JSON.stringify(ball));
             after = ball.seq;
           }
-          // No async step can interleave between checking the tail and joining live.
+          // A remote writer can commit here, but its notification runs after this callback.
           if (after < through) setImmediate(catchUp);
           else {
+            ws.lastSeq = after;
             live.add(ws);
             ws.send(JSON.stringify({ type: 'ready', lastSeq: after }));
           }
@@ -298,8 +360,10 @@ export async function createApp({
       }
     }
   }, 20_000).unref();
+  // Repair a live subscriber's tail if Redis dropped a notification during a disconnect.
+  const reconciliation = broker && setInterval(reconcileBalls, 2000).unref();
   let simulator;
-  if (interval > 0) {
+  if (primary && interval > 0) {
     simulator = setInterval(() => {
       try { simulate(); } catch (error) { console.error('Simulator:', error); }
     }, interval).unref();
@@ -312,11 +376,12 @@ export async function createApp({
       closing = true;
       clearInterval(simulator);
       clearInterval(heartbeat);
-      for (const limiter of [authLimit, chatLimit, askLimit, adminLimit]) limiter.close();
+      clearInterval(reconciliation);
       for (const client of hub.clients) client.terminate();
       hub.close();
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       await commentaryWork;
+      broker?.close();
       store.db.close();
     },
   };

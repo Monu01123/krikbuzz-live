@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -179,5 +179,27 @@ test('persistent storage restores the previous sequence instead of restarting it
     }
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a scorecard snapshot stays consistent while another hub commits a ball', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'krikbuzz-snapshot-'));
+  const file = join(dir, 'match.sqlite');
+  const reader = openStore(file);
+  const writer = openStore(file);
+  try {
+    writer.addBall(single, false);
+    reader.readSnapshot(() => {
+      const match = reader.matches()[0];
+      writer.addBall(single, false);
+      assert.equal(reader.recent(1)[0].seq, match.seq);
+      assert.equal(reader.topScorers(1, 1).length, 1);
+    });
+    assert.equal(reader.recent(1)[0].seq, 2);
+  } finally {
+    reader.db.close();
+    writer.db.close();
+    for (const suffix of ['', '-wal', '-shm']) await rm(file + suffix, { force: true });
+    await rmdir(dir);
   }
 });

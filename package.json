@@ -3,12 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.16.0" },
+  "engines": {
+    "node": ">=22.16.0"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "test": "node --test test/*.test.js",
     "verify:ai": "node --env-file-if-exists=.env scripts/verify-ai.js",
-    "verify:live": "node scripts/verify-live.js"
+    "verify:live": "node scripts/verify-live.js",
+    "verify:redis": "node scripts/verify-redis.js"
   },
-  "dependencies": { "ws": "^8.21.0" }
+  "dependencies": {
+    "redis": "^5.12.5",
+    "ws": "^8.21.0"
+  }
 }
