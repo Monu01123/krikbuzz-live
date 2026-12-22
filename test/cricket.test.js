@@ -84,3 +84,16 @@ test('each completed innings has three highlights from stored deliveries', () =>
     store.db.close();
   }
 });
+
+test('replay replaces unverified commentary saved by earlier versions', () => {
+  const store = openStore(':memory:');
+  try {
+    const ball = store.addBall(single, true);
+    store.updateCommentary(ball.seq, 'One run as Aarav Rao flicks it to midwicket.', 'ai');
+    const [replayed] = store.balls(0, 1);
+    assert.equal(replayed.commentary, 'One run goes on the board.');
+    assert.equal(replayed.commentarySource, 'scorecard');
+  } finally {
+    store.db.close();
+  }
+});

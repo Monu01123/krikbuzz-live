@@ -119,3 +119,25 @@ export const DESCRIPTIONS = {
   'no-ball': 'No-ball called, with an extra run added.',
   wicket: 'Wicket! The batting side loses a batter.',
 };
+
+const RUNS_SPELLED = { 1: 'one run', 2: 'two runs', 3: 'three runs', 4: 'four runs', 6: 'six runs' };
+
+export function commentaryOptions({ kind, batter, bowler, batRuns, extraRuns, wicket, seq }) {
+  let alternatives;
+  if (wicket) {
+    alternatives = [batter + ' is out.', 'A wicket falls as ' + batter + ' departs.'];
+  } else if (extraRuns) {
+    const label = kind === 'wide' ? 'Wide' : 'No-ball';
+    alternatives = [label + ' from ' + bowler + ', one extra run.',
+      'One extra run after a ' + label.toLowerCase() + ' is called.'];
+  } else if (batRuns) {
+    const runs = RUNS_SPELLED[batRuns];
+    alternatives = [batter + ' scores ' + runs + ' off ' + bowler + '.',
+      runs[0].toUpperCase() + runs.slice(1) + ' for ' + batter + '.'];
+  } else {
+    alternatives = ['A dot ball from ' + bowler + '.', batter + ' scores no runs on that delivery.'];
+  }
+  const lines = [...alternatives, DESCRIPTIONS[kind]];
+  const offset = seq % lines.length;
+  return [...lines.slice(offset), ...lines.slice(0, offset)];
+}

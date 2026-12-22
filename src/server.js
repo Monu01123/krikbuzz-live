@@ -110,8 +110,11 @@ export async function createApp({
       let source = 'scorecard';
       if (Date.now() >= commentaryRetryAt) {
         try {
-          commentary = await ai.commentary(pending);
-          source = 'ai';
+          const line = await ai.commentary(pending);
+          if (line) {
+            commentary = line;
+            source = 'ai';
+          }
         } catch (error) {
           commentaryRetryAt = Date.now() + 15_000;
           console.warn('Commentary unavailable:', error.message);
@@ -199,6 +202,7 @@ export async function createApp({
           return json(res, 200, {
             match: store.matches()[0], balls: store.recent(36), chat: store.chat(),
             leaderboard: store.leaderboard(), summary: store.latestSummary(), aiEnabled: ai.enabled,
+            ai: ai.configuration,
           });
         }
       }

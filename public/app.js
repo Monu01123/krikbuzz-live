@@ -47,13 +47,13 @@ function message(id, text, error = false) {
   node.classList.toggle('error', error);
 }
 
-async function api(path, { method = 'GET', data, auth = false } = {}) {
+async function api(path, { method = 'GET', data, auth = false, timeout = 9000 } = {}) {
   const headers = {};
   if (data) headers['Content-Type'] = 'application/json';
   if (auth && account?.token) headers.Authorization = 'Bearer ' + account.token;
   const response = await fetch(path, {
     method, headers, body: data ? JSON.stringify(data) : undefined,
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(timeout),
   });
   const result = await response.json();
   if (!response.ok) {
@@ -95,13 +95,24 @@ function renderScore() {
   $('this-over').replaceChildren(...(overBalls.length ? overBalls.map(labelBall) : ['—']));
 }
 
+function renderCommentary(node, ball) {
+  node.textContent = ball.commentary;
+  if (ball.commentarySource === 'ai') {
+    const credit = element('span', 'AI', 'commentary-credit');
+    credit.setAttribute('aria-label', 'Selected by AI from verified ball data');
+    node.append(' ', credit);
+  }
+}
+
 function deliveryRow(ball) {
   const row = element('li');
   row.dataset.seq = ball.seq;
   const marker = element('time', ball.label);
   marker.dateTime = new Date(ball.createdAt).toISOString();
   const copy = element('div');
-  copy.append(element('strong', ball.bowler + ' to ' + ball.batter), element('p', ball.commentary));
+  const commentary = element('p');
+  renderCommentary(commentary, ball);
+  copy.append(element('strong', ball.bowler + ' to ' + ball.batter), commentary);
   row.append(marker, labelBall(ball), copy);
   return row;
 }
@@ -218,7 +229,7 @@ function patchCommentary(update) {
   ball.commentary = update.commentary;
   ball.commentarySource = update.commentarySource;
   const row = $('feed').querySelector('[data-seq="' + ball.seq + '"] p');
-  if (row) row.textContent = ball.commentary;
+  if (row) renderCommentary(row, ball);
   cacheScore();
 }
 
@@ -420,7 +431,9 @@ $('chat-form').addEventListener('submit', async event => {
   submit.disabled = true;
   message('chat-status', 'Checking message…');
   try {
-    const { message: sent } = await api(base + '/chat', { method: 'POST', auth: true, data: { text: input.value } });
+    const { message: sent } = await api(base + '/chat', {
+      method: 'POST', auth: true, data: { text: input.value }, timeout: 25_000,
+    });
     addChat(sent);
     input.value = '';
     message('chat-status', 'Message sent.');
@@ -438,7 +451,9 @@ $('ask-form').addEventListener('submit', async event => {
   submit.disabled = true;
   message('answer', 'Checking the scorecard…');
   try {
-    const data = await api(base + '/ask', { method: 'POST', data: { question: $('question').value } });
+    const data = await api(base + '/ask', {
+      method: 'POST', data: { question: $('question').value }, timeout: 25_000,
+    });
     message('answer', data.answer);
   } catch (error) {
     message('answer', error.message, true);

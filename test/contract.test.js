@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
+import { createAi } from '../src/ai.js';
 import { createApp } from '../src/server.js';
 import { openStore } from '../src/store.js';
 
@@ -120,7 +121,7 @@ test('commentary uses delivery facts asynchronously and AI moderation can block 
       called += 1;
       seenFacts = JSON.parse(user.content);
       await gate;
-      return Response.json({ choices: [{ message: { content: 'A single keeps the score moving.' } }] });
+      return Response.json({ choices: [{ message: { content: seenFacts.options[0] } }] });
     }
     return Response.json({ choices: [{ message: { content: 'BLOCK' } }] });
   };
@@ -130,13 +131,36 @@ test('commentary uses delivery facts asynchronously and AI moderation can block 
   await waitFor(() => client.messages[0]?.type === 'ready');
   simulate();
   await waitFor(() => client.messages.some(event => event.seq === 1) && called === 1);
-  assert.deepEqual(Object.keys(seenFacts).sort(), ['batter', 'bowler', 'legal', 'outcome', 'runs', 'wicket']);
+  assert.deepEqual(Object.keys(seenFacts).sort(), ['options', 'outcome']);
+  assert.equal(seenFacts.options.length, 3);
   assert.equal(client.messages.find(event => event.seq === 1).commentarySource, 'pending');
   releaseCommentary();
   await waitFor(() => client.messages.some(event => event.type === 'commentary' && event.commentarySource === 'ai'));
   const fan = await call('/auth/signup', { email: 'fan@test.in', name: 'Fan', password: 'private-pass' });
   assert.equal((await call('/matches/demo/chat', { text: 'Mock-provider moderation fixture' }, fan.token)).status, 422);
   assert.equal((await call('/matches/demo/chat')).messages.length, 0);
+});
+
+test('Ollama replaces invented commentary with a model-selected verified line', async () => {
+  const replies = [
+    'Aarav Rao was caught by Sid Nair for 0.',
+    '3',
+    'A wide is called, and the runs now stand at 1.',
+    '3',
+  ];
+  const model = createAi({ LLM_PROVIDER: 'ollama', LLM_API_KEY: 'must-not-be-sent' }, async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:11434/v1/chat/completions');
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.redirect, 'error');
+    const content = replies.shift();
+    return Response.json({ choices: [{ message: { content } }] });
+  });
+  assert.equal(await model.commentary({ kind: 'wicket', wicket: true, batter: 'Aarav Rao', seq: 3 }),
+    'Wicket! The batting side loses a batter.');
+  assert.equal(await model.commentary({ kind: 'wide', extraRuns: 1, bowler: 'Sid Nair', seq: 6 }),
+    'Wide called, with an extra run added.');
+  assert.deepEqual(replies, []);
+  assert.throws(() => createAi({ LLM_PROVIDER: 'ollama', LLM_BASE_URL: 'https://example.com/v1' }), /loopback/);
 });
 
 test('persistent storage restores the previous sequence instead of restarting it', async () => {

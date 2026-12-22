@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { DESCRIPTIONS, MATCH, bucketFor, deliver, newInnings, predictionWindows, scoreOf } from './cricket.js';
+import { DESCRIPTIONS, MATCH, bucketFor, deliver, newInnings, predictionWindows, scoreOf, commentaryOptions } from './cricket.js';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -85,7 +85,11 @@ export function openStore(path) {
 
   function withCommentary(row) {
     if (!row) return null;
-    return { ...JSON.parse(row.payload), commentary: row.commentary, commentarySource: row.ai_state };
+    const ball = JSON.parse(row.payload);
+    if (row.ai_state === 'ai' && !commentaryOptions(ball).includes(row.commentary)) {
+      return { ...ball, commentary: DESCRIPTIONS[ball.kind], commentarySource: 'scorecard' };
+    }
+    return { ...ball, commentary: row.commentary, commentarySource: row.ai_state };
   }
 
   function addBall(outcome, useAi) {

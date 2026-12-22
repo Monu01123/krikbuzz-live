@@ -11,13 +11,27 @@ npm.cmd ci
 npm.cmd start
 ```
 
-Open [the local match centre](http://localhost:3000). The scoreboard, replay, signup, predictions, leaderboard, chat and offline scorecard work without external services. The default database is `data/krikbuzz.sqlite`. Copy `.env.example` to `.env` to set a different port, point to a different SQLite file, or configure a provider and admin.
+Open [the local match centre](http://127.0.0.1:3000). The scoreboard, replay, signup, predictions, leaderboard, chat and offline scorecard work without external services. The default database is `data/krikbuzz.sqlite`. Copy `.env.example` to `.env` to set a different port, point to a different SQLite file, or configure a provider and admin.
+
+### Run with a real local model
+
+Start Ollama and use `ollama list` to check for `qwen2.5:3b`. If it is missing, run `ollama pull qwen2.5:3b`. Add these lines to the project's ignored `.env`, then restart Krikbuzz. Ollama's local chat endpoint accepts requests without an API key. [Ollama OpenAI-compatible endpoint](https://docs.ollama.com/api/openai-chat-completions)
+
+```dotenv
+HOST=127.0.0.1
+LLM_PROVIDER=ollama
+REQUIRE_LLM=1
+```
+
+If the first request is loading the model, warm it with `ollama run qwen2.5:3b "Reply with READY."` before testing. `GET /api/matches/demo/state` returns the configured provider and model. In fresh WebSocket events, a ball starts with `commentarySource: "pending"` and an asynchronous update can set it to `"ai"`. Ask responses identify the classifier in `classifiedBy` and the scorecard snapshot in `seq`.
 
 | Setting | Effect |
 | --- | --- |
-| `LLM_API_KEY` | Enables AI commentary, classification for Q&A and chat moderation, and editorial ordering of innings highlights |
-| `LLM_BASE_URL`, `LLM_MODEL` | OpenAI-compatible chat endpoint and model. Defaults to Groq with `openai/gpt-oss-20b` |
-| `REQUIRE_LLM=1` | Requires a configured provider key at startup |
+| `LLM_PROVIDER=ollama` | Uses the local Ollama model. The endpoint must be on loopback. |
+| `LLM_API_KEY` | Enables a hosted OpenAI-compatible provider. Store it in `.env` or your host's secret settings. |
+| `LLM_BASE_URL`, `LLM_MODEL` | Ollama defaults to `http://127.0.0.1:11434/v1` with `qwen2.5:3b`. Hosted inference defaults to Groq with `openai/gpt-oss-20b`. |
+| `LLM_TIMEOUT_MS` | Model request timeout. Defaults to 20 seconds for Ollama and 3.5 seconds for hosted inference. |
+| `REQUIRE_LLM=1` | Requires a provider configuration at startup. Run the AI acceptance test to verify inference. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seeds one admin on an unused email. Signup always creates a fan. Changing the env password after seeding does not rotate the stored password. |
 
 Without a provider, the app uses scorecard commentary, deterministic question matching, and local keyword filtering. With a configured provider, an unavailable or invalid moderation response returns HTTP 503 so unreviewed messages stay out of the chat. All posted chat attempts count toward the five-per-ten-second user limit.
@@ -26,10 +40,15 @@ Without a provider, the app uses scorecard commentary, deterministic question ma
 
 ```powershell
 npm.cmd test
+npm.cmd run verify:ai
 npm.cmd run verify:live -- http://127.0.0.1:3000
 ```
 
-The first command checks cricket rules and persistence, the HTTP contract, concurrent predictions, duplicate and late picks, moderation, asynchronous commentary, and 50 WebSocket clients. It uses a fake provider to test behavior under a controlled delay. The second command measures three deliveries across 50 clients, disconnects a client, and verifies ordered WebSocket and HTTP replay. Run the second command against the eventual public HTTPS origin from a clock-synchronized machine.
+`npm test` checks cricket rules and persistence, the HTTP contract, concurrent predictions, duplicate and late picks, moderation, asynchronous commentary, and 50 WebSocket clients. It uses a fake provider to test behavior under a controlled delay.
+
+`npm run verify:ai` starts an isolated in-memory match on a temporary local port and uses the configured model, with Ollama as its default. It covers all nine delivery outcomes and checks that each reaches WebSocket clients before its model-selected commentary, and that the commentary survives a replay. The model selects from sentences built from verified ball data, so an invented shot, dismissal method or score cannot enter the feed. The test also checks that ordinary cricket criticism passes, a targeted insult returns 422 and stays out of chat, a paraphrased top-scorer question returns the exact database result, and an unsupported question is refused.
+
+`npm run verify:live` measures three deliveries across 50 clients, disconnects a client, and verifies ordered WebSocket and HTTP replay. Run it against the eventual public HTTPS origin from a clock-synchronized machine.
 
 For the browser check, open two windows, create a fan, place a prediction, and wait for the next over to complete. Send chat and watch it appear in the other window. Ask **Who is the top scorer?**, then **What is the weather?**. Reload at a narrow viewport, go offline with developer tools, and reload again to see the cached score labelled offline. Re-enable the network to catch up.
 
