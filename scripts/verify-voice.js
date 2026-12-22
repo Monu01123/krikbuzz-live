@@ -94,6 +94,14 @@ try {
   console.log('PASS microphone recording → local Whisper: ' + transcript.question);
   console.log('PASS Ask the Match (' + answer.classifiedBy + ', seq ' + answer.seq + '): ' + answer.answer);
 
+  await page.$eval('#question', input => { input.value = 'What was the last word?'; });
+  await page.click('#ask-form button[type="submit"]');
+  await page.waitForSelector('#ask-clarification', { visible: true });
+  assert.equal(await page.$eval('#ask-clarification', button => button.textContent), 'What was the last ball?');
+  await page.click('#ask-clarification');
+  await page.waitForFunction(() => document.getElementById('answer').textContent.includes('Four runs off the bat.'));
+  console.log('PASS the unclear phrase offers the last-ball question and the correction returns the recorded delivery.');
+
   const limitedBrowser = await context.newPage();
   await limitedBrowser.evaluateOnNewDocument(() => {
     Object.defineProperty(Navigator.prototype, 'mediaDevices', { get: () => undefined });

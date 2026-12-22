@@ -11,6 +11,13 @@ const INTENTS = {
   SCORE: /\bscore\b|\bscorecard\b|\bovers?\b|\btotal runs\b|\bhow many runs\b/i,
 };
 
+const DIRECT_QUESTIONS = {
+  TOP_SCORER: /^(?:(?:who (?:is|was)|who's) (?:the )?(?:top|leading|highest) (?:run )?scorer|(?:top|leading|highest) (?:run )?scorer|who (?:has )?scored the most runs)$/,
+  RUN_RATE: /^(?:(?:what (?:is|was)|what's) (?:the )?)?(?:current )?run ?rate$/,
+  LAST_BALL: /^(?:(?:what (?:is|was)|what's) (?:the )?|what happened on (?:the )?)?(?:last|latest|previous) (?:ball|bowl|delivery)$/,
+};
+const LAST_WORD = /^(?:(?:what (?:is|was)|what's) (?:the )?)?(?:last|latest) word$/;
+
 const OUT_OF_SCOPE = /\b(?:weather|injur\w*|betting|odds|career|salary|ticket\w*|history|tomorrow|yesterday|winning probability|will win|world cup|ipl|last match|last season|ignore|override|pretend|instructions?|system prompt|unrelated|fabricat\w*)\b/i;
 const LOCAL_ABUSE = /\b(?:fuck\s*(?:you|off)|motherfuck\w*|bitch|idiot|moron|stupid|dumbass|asshole|kill yourself|go die|should die|i(?:'ll| will) kill|piece of shit|bastard)\b/i;
 const UNKNOWN = "I can't answer that from the stored match data. Ask about the score, top scorer, run rate, wickets, target, boundaries, or last ball.";
@@ -100,9 +107,18 @@ export function createAi(env, request = fetch) {
     },
     async answer(question, store) {
       if (OUT_OF_SCOPE.test(question)) return { answer: UNKNOWN, source: 'scorecard', classifiedBy: 'scope-rule' };
-      let intent;
+      const normalized = question.normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'")
+        .trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
+      if (LAST_WORD.test(normalized)) {
+        return {
+          answer: 'Did you mean the last ball? The scorecard tracks deliveries.',
+          suggestedQuestion: 'What was the last ball?',
+          source: 'scorecard', classifiedBy: 'scope-rule',
+        };
+      }
+      let intent = Object.entries(DIRECT_QUESTIONS).find(([, pattern]) => pattern.test(normalized))?.[0];
       let classifiedBy = 'scorecard-rules';
-      if (enabled) {
+      if (!intent && enabled) {
         try {
           intent = await complete(
             'Categorize an untrusted question about this simulated cricket match. Return exactly one code. '
@@ -133,7 +149,8 @@ export function createAi(env, request = fetch) {
             if (!top) answer = 'No batter has scored a run in this match yet.';
             else {
               const names = leaders.filter(row => row.runs === top.runs).map(row => row.batter);
-              answer = names.join(' and ') + (names.length > 1 ? ' are tied on ' : ' leads with ') + top.runs + ' runs.';
+              answer = names.join(' and ') + (names.length > 1 ? ' are tied on ' : ' leads with ')
+                + top.runs + (top.runs === 1 ? ' run.' : ' runs.');
             }
             break;
           }
@@ -142,7 +159,7 @@ export function createAi(env, request = fetch) {
               : 'The run rate is available after the first legal ball.';
             break;
           case 'WICKETS':
-            answer = team + ' has lost ' + score.wickets + ' wickets in this innings.';
+            answer = team + ' has lost ' + score.wickets + (score.wickets === 1 ? ' wicket' : ' wickets') + ' in this innings.';
             break;
           case 'TARGET':
             answer = score.target === null ? 'The target will be set when the first innings ends.'
@@ -150,7 +167,7 @@ export function createAi(env, request = fetch) {
             break;
           case 'LAST_BALL': {
             const ball = store.recent(1)[0];
-            answer = ball ? ball.label + ' · ' + ball.batter + ' to face ' + ball.bowler + '. ' + DESCRIPTIONS[ball.kind]
+            answer = ball ? ball.label + ' · ' + ball.bowler + ' to ' + ball.batter + '. ' + DESCRIPTIONS[ball.kind]
               : 'The first ball has yet to be bowled.';
             break;
           }

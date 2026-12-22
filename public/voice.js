@@ -84,7 +84,7 @@ export function bindVoiceAsk({ button, status, transcribe, onQuestion }) {
       button.textContent = 'Ask by voice';
       showStatus('Transcribing on this device…');
       const { question } = await transcribe(await encodePcm(parts, recorder.mimeType));
-      showStatus('');
+      showStatus('Heard “' + question + '”');
       onQuestion(question);
     } catch (error) {
       showStatus(error.name === 'NotAllowedError' ? 'Allow microphone access for this site in Chrome or Edge. You can also type your question.'

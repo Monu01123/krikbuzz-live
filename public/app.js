@@ -454,24 +454,33 @@ $('ask-form').addEventListener('submit', async event => {
   const submit = event.submitter ?? $('ask-form').querySelector('button');
   if (submit.disabled) return;
   submit.disabled = true;
+  $('ask-clarification').hidden = true;
   message('answer', 'Checking the scorecard…');
   try {
     const data = await api(base + '/ask', {
       method: 'POST', data: { question: $('question').value }, timeout: 25_000,
     });
     message('answer', data.answer);
+    if (data.suggestedQuestion) {
+      const suggestion = $('ask-clarification');
+      suggestion.textContent = data.suggestedQuestion;
+      suggestion.hidden = false;
+    }
   } catch (error) {
     message('answer', error.message, true);
   } finally {
     submit.disabled = false;
   }
 });
-for (const button of document.querySelectorAll('[data-question]')) {
-  button.addEventListener('click', () => {
-    $('question').value = button.dataset.question;
-    $('ask-form').requestSubmit();
-  });
+function submitQuestion(question) {
+  $('question').value = question;
+  $('ask-form').requestSubmit();
 }
+
+for (const button of document.querySelectorAll('[data-question]')) {
+  button.addEventListener('click', () => submitQuestion(button.dataset.question));
+}
+$('ask-clarification').addEventListener('click', event => submitQuestion(event.currentTarget.textContent));
 
 const showVoiceAsk = bindVoiceAsk({
   button: $('ask-voice'),

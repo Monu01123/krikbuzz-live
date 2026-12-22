@@ -166,6 +166,38 @@ test('Ollama replaces invented commentary with a model-selected verified line', 
   assert.throws(() => createAi({ LLM_PROVIDER: 'ollama', LLM_BASE_URL: 'https://example.com/v1' }), /loopback/);
 });
 
+test('Ask answers quick questions directly and clarifies “last word”', async t => {
+  let classifierCalls = 0;
+  const { call, simulate } = await runApp(t, {
+    env: { LLM_API_KEY: 'local-test' },
+    async request(_url, options) {
+      const { messages } = JSON.parse(options.body);
+      const input = JSON.parse(messages[1].content);
+      if (!input.options) classifierCalls += 1;
+      return Response.json({ choices: [{ message: { content: input.options?.[0] ?? 'UNKNOWN' } }] });
+    },
+  });
+  const ball = simulate();
+  const ask = question => call('/matches/demo/ask', { question });
+  const cases = [
+    ['Who is the top scorer?', /leads with 1 run/],
+    ['What is the run rate?', /6\.00 runs per over/],
+    ['What was the last ball?', /One run goes on the board/],
+    ['What was the last bowl?', /One run goes on the board/],
+  ];
+  for (const [question, match] of cases) {
+    const result = await ask(question);
+    assert.equal(result.classifiedBy, 'scorecard-rules');
+    assert.equal(result.seq, ball.seq);
+    assert.match(result.answer, match);
+  }
+  const unclear = await ask('What was the last word?');
+  assert.match(unclear.answer, /Did you mean the last ball/);
+  assert.equal(unclear.suggestedQuestion, 'What was the last ball?');
+  assert.equal(unclear.seq, undefined);
+  assert.equal(classifierCalls, 0);
+});
+
 test('only committed wickets send alerts and expired push subscriptions are removed', async t => {
   let wicket = false;
   const deliveries = [];

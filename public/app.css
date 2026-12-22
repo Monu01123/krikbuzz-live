@@ -116,6 +116,7 @@ input::placeholder { color: #97aeb4; }
 .suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 #ask-voice { margin-top: 8px; scroll-margin-block: 100px; }
 #ask-voice[data-recording="true"] { color: var(--danger); }
+#ask-clarification { margin-top: 8px; }
 .suggestions button { min-height: 31px; color: #bdd3d2; background: #1b2a30; border: 1px solid #34464e; border-radius: 100px; font-size: 12px; padding: 4px 9px; }
 .answer:not(:empty) { background: #152d29; padding: 10px; border-radius: 8px; }
 footer { font-size: 12px; color: var(--muted); text-align: center; padding: 25px 0; }
