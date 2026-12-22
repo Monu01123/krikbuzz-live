@@ -1,0 +1,88 @@
+# Krikbuzz Live
+
+A mobile-first cricket match centre for the Round 2 full-stack challenge. Mumbai and Chennai play a continuous loop of five-over exhibitions. Match ID `demo` stays the same. The simulator delivers a ball every 2.5 seconds, and sequence numbers keep increasing across overs, innings, exhibitions and process restarts.
+
+## Run it locally
+
+Use Node.js 22.16 or later and npm.
+
+```powershell
+npm.cmd ci
+npm.cmd start
+```
+
+Open [the local match centre](http://localhost:3000). The scoreboard, replay, signup, predictions, leaderboard, chat and offline scorecard work without external services. The default database is `data/krikbuzz.sqlite`. Copy `.env.example` to `.env` to set a different port, point to a different SQLite file, or configure a provider and admin.
+
+| Setting | Effect |
+| --- | --- |
+| `LLM_API_KEY` | Enables AI commentary, classification for Q&A and chat moderation, and editorial ordering of innings highlights |
+| `LLM_BASE_URL`, `LLM_MODEL` | OpenAI-compatible chat endpoint and model. Defaults to Groq with `openai/gpt-oss-20b` |
+| `REQUIRE_LLM=1` | Requires a configured provider key at startup |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seeds one admin on an unused email. Signup always creates a fan. Changing the env password after seeding does not rotate the stored password. |
+
+Without a provider, the app uses scorecard commentary, deterministic question matching, and local keyword filtering. With a configured provider, an unavailable or invalid moderation response returns HTTP 503 so unreviewed messages stay out of the chat. All posted chat attempts count toward the five-per-ten-second user limit.
+
+## Verify
+
+```powershell
+npm.cmd test
+npm.cmd run verify:live -- http://127.0.0.1:3000
+```
+
+The first command checks cricket rules and persistence, the HTTP contract, concurrent predictions, duplicate and late picks, moderation, asynchronous commentary, and 50 WebSocket clients. It uses a fake provider to test behavior under a controlled delay. The second command measures three deliveries across 50 clients, disconnects a client, and verifies ordered WebSocket and HTTP replay. Run the second command against the eventual public HTTPS origin from a clock-synchronized machine.
+
+For the browser check, open two windows, create a fan, place a prediction, and wait for the next over to complete. Send chat and watch it appear in the other window. Ask **Who is the top scorer?**, then **What is the weather?**. Reload at a narrow viewport, go offline with developer tools, and reload again to see the cached score labelled offline. Re-enable the network to catch up.
+
+## API contract
+
+All match examples use `demo`. JSON POSTs take `Content-Type: application/json`. Protected routes take `Authorization: Bearer <token>`. Over numbers start at 1. Use the response's `window.innings` and `window.over` for predictions. The internal innings ID increases across exhibitions while the UI shows innings 1 or 2 within the current exhibition.
+
+| Method and path | Payload or behavior |
+| --- | --- |
+| `GET /api/health` | `{"status":"ok"}` |
+| `POST /api/auth/signup` | `{"email","password","name"}` → token and fan user |
+| `POST /api/auth/login` | `{"email","password"}` → token and user |
+| `GET /api/matches` | Match metadata, latest score and sequence |
+| `GET /api/matches/demo/balls?since=42` | Every persisted delivery with sequence strictly greater than 42 as of the start of the request |
+| `GET /api/matches/demo/state` | Atomic snapshot with recent balls, scoreboard, chat, predictions leaderboard, and latest summary |
+| `WS /ws?matchId=demo&since=42` | Ordered `ball` frames with increasing `seq`, followed by `ready`, then live frames |
+| `POST /api/matches/demo/predictions` | Fan token and `{"innings":1,"over":2,"bucket":"6-10"}`. A late or duplicate pick returns 409. |
+| `GET /api/matches/demo/leaderboard` | Ranked fans by points, then exact picks |
+| `POST /api/matches/demo/chat` | Fan token and `{"text":"Great over!"}`. Blocked posts return 422. Rate-limited posts return 429. |
+| `POST /api/matches/demo/ask` | `{"question":"Who is the top scorer?"}` → answer and, for supported questions, the sequence used |
+| `POST /api/matches/demo/simulate` | Admin token. Immediately commits one delivery. |
+
+Events for commentary, chat, leaderboard and innings summaries have their own `type`. Only `type: "ball"` advances the replay cursor. A prediction earns 10 points for the correct bucket, three for either adjacent bucket, and zero otherwise. The first delivery of an over closes the prediction window, including a wide or no-ball. Predictions for an incomplete over or an unplayed over are void when the innings finishes.
+
+## Walkthrough
+
+| Time | Demonstrate | Code to understand |
+| --- | --- | --- |
+| 0–4 min | Show a delivery, a wide, and the scoreboard on a phone viewport | `cricket.js` keeps legal deliveries separate from runs and calculates run rate from legal balls. |
+| 4–8 min | Disconnect one client while another stays live. Show its cursor and ordered replay on reconnect. | `store.js` commits the ball and score in one transaction. `server.js` reads the range after the cursor in batches of 128. The final tail check and live registration happen in one JavaScript turn. |
+| 8–11 min | Sign up, submit a pick twice, then watch a completed over settle. | The SQLite primary key enforces one pick per user, innings and over. The transaction checks the window and writes the prediction. The delivery transaction settles the over. |
+| 11–15 min | Ask for the top scorer, then ask a question outside the match. Post one allowed chat message and one blocked message. | `ai.js` classifies questions into approved queries. Numbers and player names come from SQLite. Commentary reads only delivery facts and reaches fans in a separate event. |
+| 15–18 min | Show the test output and discuss load. | At 100,000 fans, per-socket buffers, outbound bandwidth and reconnect bursts matter first. The current hub caps sessions at 1,000. Move storage to Postgres, retain one simulator writer, and publish committed sequences via Redis to multiple edge hubs. Keep durable replay in the database because pub/sub is transient. |
+| 18–20 min | Show offline reload and explain which conditions you verified. | The worker caches the public shell. The browser caches the last scorecard locally and resumes from the saved sequence. |
+
+## Five-session plan for Round 2
+
+| Session | Focus | Exit check |
+| --- | --- | --- |
+| 1 | Score engine, API contract, recurring simulator and persistent state | Confirm wides and no-balls add runs without advancing the over. Restart the process and check that the sequence continues. |
+| 2 | WebSocket, reconnect and initial deployment | Pass the local 50-client script. Once hosting is approved, get HTTPS and WSS working against the public URL early. |
+| 3 | Auth, predictions and chat | Prove a fan cannot simulate. Race two picks, test a late pick, check 10/3/0 scoring, and show chat rejection and rate limiting. |
+| 4 | Real provider, grounded answers and mobile UI | Verify live AI commentary, allowed and blocked chat, exact top-scorer answers, refusal, and cached offline scorecard. |
+| 5 | Submission and walkthrough rehearsal | Re-run the 50-client test on public HTTPS, inspect the site from a second network, and rehearse the walkthrough with the code open. |
+
+Lock down the 38 points for realtime and AI early. The offline scorecard and three innings highlights are implemented. Give additional bonus work time only after the public acceptance checks pass.
+
+## Prepare the public link
+
+A Render Blueprint and Dockerfile are included. The Blueprint asks for provider and admin secrets through the host, uses one always-running service and mounts a persistent disk for SQLite. Use a repository with this project at its root, import the Blueprint, and set the secrets in the host's environment settings. The supplied Render configuration uses paid compute and disk. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Persistent disks](https://render.com/docs/disks) · [WebSocket requirements](https://render.com/docs/websocket)
+
+A continuous 2.5-second simulator can make about 34,560 commentary requests per day before chat, Q&A, or innings summaries. Verify the provider account's request and token limits and budget. Allow some headroom for delayed responses. [Groq rate limits](https://console.groq.com/docs/rate-limits) · [Groq chat compatibility](https://console.groq.com/docs/openai)
+
+Before submitting, rerun `verify:live` on the public HTTPS origin and verify that fresh deliveries transition to `commentarySource: "ai"`. Exercise the chat, predictions, moderation and Ask routes on that same origin. Keep the service available through judging.
+
+The current deployment path runs one app instance with SQLite. Horizontal WebSocket fan-out with Redis, wicket push notifications, and voice input are outside this build.
