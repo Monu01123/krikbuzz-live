@@ -51,6 +51,12 @@ export function openStore(path) {
     );
     CREATE INDEX IF NOT EXISTS attempts_by_subject ON request_attempts(bucket, subject, created_at);
     CREATE INDEX IF NOT EXISTS attempts_by_time ON request_attempts(created_at);
+    CREATE TABLE IF NOT EXISTS push_identity (
+      id INTEGER PRIMARY KEY CHECK(id = 1), public_key TEXT NOT NULL, private_key TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL
+    );
     `);
     db.prepare('INSERT OR IGNORE INTO match_state VALUES (?, 0, ?)').run(MATCH.id, JSON.stringify(newInnings()));
   } catch (error) {
@@ -90,6 +96,11 @@ export function openStore(path) {
   const countAttempts = db.prepare('SELECT COUNT(*) AS used FROM request_attempts WHERE bucket = ? AND subject = ? AND created_at > ?');
   const addAttempt = db.prepare('INSERT INTO request_attempts VALUES (?, ?, ?)');
   const purgeAttempts = db.prepare('DELETE FROM request_attempts WHERE created_at <= ?');
+  const getPushIdentity = db.prepare('SELECT public_key AS publicKey, private_key AS privateKey FROM push_identity WHERE id = 1');
+  const savePushIdentity = db.prepare('INSERT OR IGNORE INTO push_identity VALUES (1, ?, ?)');
+  const savePushSubscription = db.prepare('INSERT OR REPLACE INTO push_subscriptions VALUES (?, ?, ?)');
+  const deletePushSubscription = db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND auth = ?');
+  const listPushSubscriptions = db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions');
 
   function current() {
     const row = readState.get(MATCH.id);
@@ -189,6 +200,18 @@ export function openStore(path) {
   return {
     db, current, addBall, addPrediction,
     readSnapshot: work => transaction(work, 'BEGIN'),
+    pushIdentity(generate) {
+      const existing = getPushIdentity.get();
+      if (existing) return existing;
+      const { publicKey, privateKey } = generate();
+      savePushIdentity.run(publicKey, privateKey);
+      return getPushIdentity.get();
+    },
+    savePushSubscription({ endpoint, keys }) {
+      savePushSubscription.run(endpoint, keys.p256dh, keys.auth);
+    },
+    removePushSubscription: (endpoint, auth) => deletePushSubscription.run(endpoint, auth),
+    listPushSubscriptions: () => listPushSubscriptions.all(),
     takeRateLimit(bucket, key, maximum, interval) {
       transaction(() => {
         const now = Date.now();

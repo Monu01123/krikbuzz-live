@@ -7,6 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { createAi } from './ai.js';
 import { createAuth } from './auth.js';
 import { BUCKETS, DESCRIPTIONS, MATCH, MAX_OVERS, generateOutcome } from './cricket.js';
+import { createWicketPush, parseSubscription } from './push.js';
 import { connectBroker } from './redis.js';
 import { HttpError, openStore } from './store.js';
 
@@ -76,7 +77,7 @@ async function openHubStore(path) {
 
 export async function createApp({
   env = process.env, dbPath = env.DB_PATH || './data/krikbuzz.sqlite',
-  interval = 2500, outcome = generateOutcome, request = fetch,
+  interval = 2500, outcome = generateOutcome, request = fetch, sendPush,
 } = {}) {
   if (env.REDIS_URL && dbPath === ':memory:') throw new Error('Redis hubs need a shared SQLite file.');
   const primary = env.SIMULATOR_ENABLED !== '0';
@@ -87,10 +88,12 @@ export async function createApp({
   let aiBusy = false;
   let closing = false;
   let commentaryRetryAt = 0;
-  let ai, auth, broker;
+  const pendingAlerts = new Set();
+  let ai, auth, push, broker;
   try {
     ai = createAi(env, request);
     auth = await createAuth(store.db, env);
+    push = createWicketPush(store, env.PUSH_SUBJECT || 'mailto:dev@example.com', sendPush);
     if (env.REDIS_URL) {
       broker = await connectBroker(env.REDIS_URL, env.REDIS_CHANNEL || 'krikbuzz:demo', receive);
     }
@@ -195,6 +198,14 @@ export async function createApp({
     publish(ball);
     if (ball.overComplete || ball.score.ended) publish({ type: 'leaderboard', leaderboard: store.leaderboard() });
     if (ball.score.ended) publish({ type: 'innings-summary', summary: store.latestSummary() });
+    if (ball.wicket) {
+      // The committing process sends once. Relayed and replayed balls never dispatch alerts.
+      const notification = new Promise(resolve => setImmediate(resolve))
+        .then(() => push.notify(ball))
+        .catch(error => console.warn('Wicket notification job:', error.message))
+        .finally(() => pendingAlerts.delete(notification));
+      pendingAlerts.add(notification);
+    }
     setImmediate(processCommentary);
     return ball;
   }
@@ -258,6 +269,7 @@ export async function createApp({
         if (endpoint === 'balls') return await streamReplay(res, cursor(url.searchParams.get('since')));
         if (endpoint === 'leaderboard') return json(res, 200, { leaderboard: store.leaderboard() });
         if (endpoint === 'chat') return json(res, 200, { messages: store.chat() });
+        if (endpoint === 'push') return json(res, 200, { publicKey: push.publicKey });
         if (endpoint === 'predictions') return json(res, 200, { predictions: store.predictions(auth.require(req)) });
         if (endpoint === 'state') {
           return json(res, 200, store.readSnapshot(() => ({
@@ -266,6 +278,13 @@ export async function createApp({
             ai: ai.configuration,
           })));
         }
+      }
+      if (endpoint === 'push' && (method === 'POST' || method === 'DELETE')) {
+        store.takeRateLimit('push', ip, 20, 60_000);
+        const subscription = parseSubscription(await body(req));
+        if (method === 'POST') store.savePushSubscription(subscription);
+        else store.removePushSubscription(subscription.endpoint, subscription.keys.auth);
+        return json(res, 200, { subscribed: method === 'POST' });
       }
       if (method === 'POST') {
         if (endpoint === 'simulate') {
@@ -381,6 +400,7 @@ export async function createApp({
       hub.close();
       await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       await commentaryWork;
+      await Promise.all(pendingAlerts);
       broker?.close();
       store.db.close();
     },

@@ -470,7 +470,58 @@ for (const button of document.querySelectorAll('[data-question]')) {
 
 const cached = readLocal(SNAPSHOT_KEY);
 if (cached?.match && Array.isArray(cached.balls)) renderSnapshot(cached);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+async function registerMatchWorker() {
+  await navigator.serviceWorker.register('/sw.js');
+  if (!('PushManager' in window) || !('Notification' in window)) return;
+  const registration = await navigator.serviceWorker.ready;
+  let subscription = await registration.pushManager.getSubscription();
+  const button = $('wicket-alert-button');
+  function render() {
+    button.dataset.enabled = String(Boolean(subscription));
+    button.textContent = subscription ? 'Disable wicket alerts' : 'Enable wicket alerts';
+  }
+  render();
+  $('wicket-alerts').hidden = false;
+
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    message('wicket-alert-status', '');
+    try {
+      if (subscription) {
+        await api(base + '/push', { method: 'DELETE', data: subscription.toJSON() });
+        await subscription.unsubscribe();
+        subscription = null;
+        message('wicket-alert-status', 'Wicket alerts are off.');
+      } else {
+        if (await Notification.requestPermission() !== 'granted') {
+          message('wicket-alert-status', 'Allow notifications for this site in your browser settings.', true);
+          return;
+        }
+        const { publicKey } = await api(base + '/push');
+        const key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
+        const next = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+        try {
+          await api(base + '/push', { method: 'POST', data: next.toJSON() });
+        } catch (error) {
+          await next.unsubscribe().catch(() => {});
+          throw error;
+        }
+        subscription = next;
+        message('wicket-alert-status', 'Wicket alerts are on for this browser.');
+      }
+    } catch (error) {
+      const detail = error.name === 'NotAllowedError'
+        ? 'Use a regular browser window and allow notifications for this site.'
+        : error.message || 'Wicket alerts are temporarily unavailable.';
+      message('wicket-alert-status', detail, true);
+    } finally {
+      button.disabled = false;
+      render();
+    }
+  });
+}
+
+if ('serviceWorker' in navigator) registerMatchWorker().catch(() => {});
 renderAccount();
 void fetchPicks();
 void connect();

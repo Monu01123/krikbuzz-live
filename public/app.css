@@ -26,7 +26,9 @@ button:disabled { cursor: default; opacity: .58; }
 .connection[data-state="offline"] i { background: var(--danger); }
 main { max-width: 1172px; padding: 36px 24px 0; margin: auto; }
 h1, h2, p { margin: 0; }
-.match-title { margin-bottom: 21px; }
+.match-title { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 21px; }
+#wicket-alerts { max-width: 280px; }
+#wicket-alert-button[data-enabled="true"] { color: var(--accent); }
 .eyebrow { color: var(--accent); font-weight: 750; font-size: 11px; letter-spacing: .16em; }
 .eyebrow span { padding: 0 4px; }
 h1 { margin: 6px 0; font-size: clamp(31px, 5vw, 51px); letter-spacing: -.055em; line-height: 1.06; }

@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
+import webPush from 'web-push';
 import { createAi } from '../src/ai.js';
 import { createApp } from '../src/server.js';
 import { openStore } from '../src/store.js';
@@ -161,6 +163,56 @@ test('Ollama replaces invented commentary with a model-selected verified line', 
     'Wide called, with an extra run added.');
   assert.deepEqual(replies, []);
   assert.throws(() => createAi({ LLM_PROVIDER: 'ollama', LLM_BASE_URL: 'https://example.com/v1' }), /loopback/);
+});
+
+test('only committed wickets send alerts and expired push subscriptions are removed', async t => {
+  let wicket = false;
+  const deliveries = [];
+  let releasePush;
+  const gate = new Promise(resolve => { releasePush = resolve; });
+  const { call, simulate, origin, store } = await runApp(t, {
+    outcome: () => wicket ? { batRuns: 0, extraRuns: 0, wicket: true, kind: 'wicket' } : single,
+    async sendPush(subscription, payload, { vapidDetails }) {
+      assert.equal(vapidDetails.publicKey, config.publicKey);
+      if (subscription.endpoint === expired.endpoint) throw Object.assign(new Error('Gone'), { statusCode: 410 });
+      deliveries.push(JSON.parse(payload));
+      await gate;
+    },
+  });
+  const path = '/matches/demo/push';
+  const config = await call(path);
+  assert.match(config.publicKey, /^[\w-]{87}$/);
+  assert.equal(config.privateKey, undefined);
+  const active = { endpoint: 'https://fcm.googleapis.com/fcm/send/active-fixture', keys: {
+    p256dh: webPush.generateVAPIDKeys().publicKey, auth: randomBytes(16).toString('base64url'),
+  } };
+  const expired = { ...active, endpoint: 'https://fcm.googleapis.com/fcm/send/expired-fixture' };
+  assert.equal((await call(path, { ...active, endpoint: 'https://127.0.0.1/internal' })).status, 400);
+  assert.equal((await call(path, active)).status, 200);
+  assert.equal((await call(path, active)).status, 200);
+  assert.equal((await call(path, expired)).status, 200);
+  assert.equal(store.listPushSubscriptions().length, 2);
+
+  try {
+    const client = connection(origin, 0);
+    await waitFor(() => client.messages.some(event => event.type === 'ready'));
+    simulate();
+    await waitFor(() => client.messages.some(event => event.seq === 1));
+    assert.deepEqual(deliveries, []);
+    wicket = true;
+    const ball = simulate();
+    await waitFor(() => deliveries.length === 1 && client.messages.some(event => event.seq === ball.seq));
+    assert.equal(deliveries[0].title, 'Wicket! ' + ball.batter + ' is out');
+    assert.equal(deliveries[0].seq, ball.seq);
+    assert.equal(store.listPushSubscriptions().length, 1);
+    const removed = await fetch(origin + '/api' + path, {
+      method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(active),
+    });
+    assert.equal(removed.status, 200);
+    assert.deepEqual(store.listPushSubscriptions(), []);
+  } finally {
+    releasePush();
+  }
 });
 
 test('persistent storage restores the previous sequence instead of restarting it', async () => {

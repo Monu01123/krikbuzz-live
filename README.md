@@ -91,6 +91,18 @@ Open [hub A](http://127.0.0.1:3000) and [hub B](http://127.0.0.1:3001). A delive
 
 Both hubs currently run on one machine, where SQLite WAL can coordinate access to the same local file. A deployment across separate machines needs shared storage such as Postgres and a designated simulator. The Render Blueprint still starts a single instance.
 
+### Wicket push notifications
+
+Open the match centre in a regular Chrome or Edge window. Click **Enable wicket alerts** and allow the site to show notifications. You can switch tabs after enabling alerts. Use **Disable wicket alerts** to remove the subscription.
+
+The local server saves browser subscriptions and one application-server key pair in SQLite. Only the hub that commits a wicket sends an alert. A service worker displays it separately from the scoreboard connection. The browser's push relay forwards the encrypted alert, so the local test needs internet access even though the app runs on loopback. [Web Push API](https://developer.mozilla.org/en-US/docs/Web/API/Push_API)
+
+```powershell
+npm.cmd run verify:push
+```
+
+The test uses installed Edge on Windows or Chrome, an isolated browser profile, and a temporary local match. It opts in, switches to another tab, verifies that the match tab is hidden, and bowls a dot followed by a wicket. It checks that only the wicket displays an alert and that disabling alerts removes the subscription. Set `PUSH_BROWSER_PATH` to choose another Chrome or Edge executable.
+
 ## API contract
 
 All match examples use `demo`. JSON POSTs take `Content-Type: application/json`. Protected routes take `Authorization: Bearer <token>`. Over numbers start at 1. Use the response's `window.innings` and `window.over` for predictions. The internal innings ID increases across exhibitions while the UI shows innings 1 or 2 within the current exhibition.
@@ -108,6 +120,8 @@ All match examples use `demo`. JSON POSTs take `Content-Type: application/json`.
 | `GET /api/matches/demo/leaderboard` | Ranked fans by points, then exact picks |
 | `POST /api/matches/demo/chat` | Fan token and `{"text":"Great over!"}`. Blocked posts return 422. Rate-limited posts return 429. |
 | `POST /api/matches/demo/ask` | `{"question":"Who is the top scorer?"}` → answer and, for supported questions, the sequence used |
+| `GET /api/matches/demo/push` | Public application-server key for the browser's push subscription |
+| `POST /api/matches/demo/push`, `DELETE /api/matches/demo/push` | Save or remove the opted-in browser subscription |
 | `POST /api/matches/demo/simulate` | Admin token. Immediately commits one delivery. |
 
 Events for commentary, chat, leaderboard and innings summaries have their own `type`. Only `type: "ball"` advances the replay cursor. A prediction earns 10 points for the correct bucket, three for either adjacent bucket, and zero otherwise. The first delivery of an over closes the prediction window, including a wide or no-ball. Predictions for an incomplete over or an unplayed over are void when the innings finishes.
@@ -143,4 +157,4 @@ A continuous 2.5-second simulator can make about 34,560 commentary requests per 
 
 Before submitting, rerun `verify:live` on the public HTTPS origin and verify that fresh deliveries transition to `commentarySource: "ai"`. Exercise the chat, predictions, moderation and Ask routes on that same origin. Keep the service available through judging.
 
-The current deployment path runs one app instance with SQLite. The local two-hub configuration verifies Redis fan-out. Wicket push notifications and voice input are outside this build.
+The current deployment path runs one app instance with SQLite. The local two-hub configuration verifies Redis fan-out. The bonus features implemented are the offline scorecard and wicket push notifications.

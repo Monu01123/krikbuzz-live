@@ -11,10 +11,15 @@
     "test": "node --test test/*.test.js",
     "verify:ai": "node --env-file-if-exists=.env scripts/verify-ai.js",
     "verify:live": "node scripts/verify-live.js",
-    "verify:redis": "node scripts/verify-redis.js"
+    "verify:redis": "node scripts/verify-redis.js",
+    "verify:push": "node scripts/verify-push.js"
   },
   "dependencies": {
     "redis": "^5.12.5",
+    "web-push": "^3.6.7",
     "ws": "^8.21.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0"
   }
 }

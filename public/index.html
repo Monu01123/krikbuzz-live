@@ -23,7 +23,13 @@
     </div>
   </header>
   <main id="main">
-    <div class="match-title"><p class="eyebrow">NIGHT LEAGUE <span>·</span> 5-OVER EXHIBITION</p><h1>Mumbai <span>vs</span> Chennai</h1><p class="venue">Wankhede Stadium, Mumbai</p></div>
+    <div class="match-title">
+      <div><p class="eyebrow">NIGHT LEAGUE <span>·</span> 5-OVER EXHIBITION</p><h1>Mumbai <span>vs</span> Chennai</h1><p class="venue">Wankhede Stadium, Mumbai</p></div>
+      <div id="wicket-alerts" hidden>
+        <button type="button" class="button subtle" id="wicket-alert-button">Enable wicket alerts</button>
+        <p class="message" id="wicket-alert-status" role="status"></p>
+      </div>
+    </div>
     <section class="scorecard" aria-label="Live scoreboard">
       <div class="score-top"><span class="live-tag" id="score-status">CONNECTING</span><span id="innings">Innings —</span></div>
       <div class="score-main">
