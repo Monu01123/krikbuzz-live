@@ -1,3 +1,5 @@
+import { bindVoiceAsk } from './voice.js';
+
 const $ = id => document.getElementById(id);
 const base = '/api/matches/demo';
 const SNAPSHOT_KEY = 'krikbuzz-scorecard';
@@ -47,12 +49,13 @@ function message(id, text, error = false) {
   node.classList.toggle('error', error);
 }
 
-async function api(path, { method = 'GET', data, auth = false, timeout = 9000 } = {}) {
+async function api(path, { method = 'GET', data, audio, auth = false, timeout = 9000 } = {}) {
   const headers = {};
   if (data) headers['Content-Type'] = 'application/json';
+  if (audio) headers['Content-Type'] = 'application/octet-stream';
   if (auth && account?.token) headers.Authorization = 'Bearer ' + account.token;
   const response = await fetch(path, {
-    method, headers, body: data ? JSON.stringify(data) : undefined,
+    method, headers, body: audio ?? (data ? JSON.stringify(data) : undefined),
     signal: AbortSignal.timeout(timeout),
   });
   const result = await response.json();
@@ -214,6 +217,7 @@ function renderSnapshot(snapshot) {
   renderChat();
   renderBoard();
   renderSummary(snapshot.summary);
+  showVoiceAsk(snapshot.voiceEnabled);
   renderPrediction();
 }
 
@@ -244,6 +248,7 @@ async function refreshAfterReplay(ws) {
     }
     for (const item of snapshot.chat) addChat(item);
     renderSummary(snapshot.summary);
+    showVoiceAsk(snapshot.voiceEnabled);
     for (const ball of snapshot.balls) {
       if (ball.commentarySource !== 'pending') patchCommentary({ ...ball, ballSeq: ball.seq });
     }
@@ -467,6 +472,18 @@ for (const button of document.querySelectorAll('[data-question]')) {
     $('ask-form').requestSubmit();
   });
 }
+
+const showVoiceAsk = bindVoiceAsk({
+  button: $('ask-voice'),
+  status: $('voice-status'),
+  transcribe: audio => api(base + '/transcribe', { method: 'POST', audio, timeout: 25_000 }),
+  onQuestion(question) {
+    const form = $('ask-form');
+    $('question').value = question;
+    if (!form.querySelector('button[type="submit"]').disabled) form.requestSubmit();
+    else message('voice-status', 'Transcript ready. Select Ask after the current answer.');
+  },
+});
 
 const cached = readLocal(SNAPSHOT_KEY);
 if (cached?.match && Array.isArray(cached.balls)) renderSnapshot(cached);

@@ -12,10 +12,13 @@
     "verify:ai": "node --env-file-if-exists=.env scripts/verify-ai.js",
     "verify:live": "node scripts/verify-live.js",
     "verify:redis": "node scripts/verify-redis.js",
-    "verify:push": "node scripts/verify-push.js"
+    "verify:push": "node scripts/verify-push.js",
+    "setup:voice": "node --env-file-if-exists=.env scripts/setup-voice.js",
+    "verify:voice": "node --env-file-if-exists=.env scripts/verify-voice.js"
   },
   "dependencies": {
     "redis": "^5.12.5",
+    "sherpa-onnx-node": "^2.0.4",
     "web-push": "^3.6.7",
     "ws": "^8.21.0"
   },

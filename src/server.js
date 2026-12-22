@@ -10,10 +10,12 @@ import { BUCKETS, DESCRIPTIONS, MATCH, MAX_OVERS, generateOutcome } from './cric
 import { createWicketPush, parseSubscription } from './push.js';
 import { connectBroker } from './redis.js';
 import { HttpError, openStore } from './store.js';
+import { createVoice, MAX_VOICE_BYTES } from './voice.js';
 
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'application/javascript; charset=utf-8']],
+  ['/voice.js', ['voice.js', 'application/javascript; charset=utf-8']],
   ['/app.css', ['app.css', 'text/css; charset=utf-8']],
   ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
   ['/sw.js', ['sw.js', 'application/javascript; charset=utf-8']],
@@ -33,22 +35,27 @@ function cursor(value) {
   return Number(value);
 }
 
-async function body(req) {
-  if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
-    throw new HttpError(415, 'Send a JSON request body.');
-  }
+async function readBytes(req, limit) {
   let size = 0;
   const chunks = [];
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 8192) {
+    if (size > limit) {
       req.resume();
       throw new HttpError(413, 'Request body is too large.');
     }
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks);
+}
+
+async function body(req) {
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+    throw new HttpError(415, 'Send a JSON request body.');
+  }
+  const bytes = await readBytes(req, 8192);
   try {
-    const value = JSON.parse(Buffer.concat(chunks).toString());
+    const value = JSON.parse(bytes.toString());
     if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error('Expected an object');
     return value;
   } catch {
@@ -82,6 +89,7 @@ export async function createApp({
   if (env.REDIS_URL && dbPath === ':memory:') throw new Error('Redis hubs need a shared SQLite file.');
   const primary = env.SIMULATOR_ENABLED !== '0';
   const store = await openHubStore(dbPath);
+  const voice = createVoice(env);
   const live = new Set();
   let observedSeq = store.current().seq;
   let commentaryWork = Promise.resolve();
@@ -275,7 +283,7 @@ export async function createApp({
           return json(res, 200, store.readSnapshot(() => ({
             match: store.matches()[0], balls: store.recent(36), chat: store.chat(),
             leaderboard: store.leaderboard(), summary: store.latestSummary(), aiEnabled: ai.enabled,
-            ai: ai.configuration,
+            ai: ai.configuration, voiceEnabled: voice.enabled,
           })));
         }
       }
@@ -315,6 +323,13 @@ export async function createApp({
           store.takeRateLimit('ask', ip, 20, 60_000);
           const question = requiredText((await body(req)).question, 240, 'Question');
           return json(res, 200, await ai.answer(question, store));
+        }
+        if (endpoint === 'transcribe') {
+          if (req.headers['content-type'] !== 'application/octet-stream') {
+            throw new HttpError(415, 'Send 16 kHz mono PCM audio.');
+          }
+          store.takeRateLimit('voice', ip, 6, 60_000);
+          return json(res, 200, await voice.transcribe(await readBytes(req, MAX_VOICE_BYTES)));
         }
       }
       throw new HttpError(404, 'Endpoint not found.');

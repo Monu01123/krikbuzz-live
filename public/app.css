@@ -112,6 +112,8 @@ legend { padding: 0; font-size: 14px; }
 input:not([type="radio"]) { color: var(--text); background: #0e181c; border: 1px solid #3a4d55; border-radius: 8px; padding: 9px 10px; min-height: 42px; }
 input::placeholder { color: #97aeb4; }
 .suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+#ask-voice { margin-top: 8px; }
+#ask-voice[data-recording="true"] { color: var(--danger); }
 .suggestions button { min-height: 31px; color: #bdd3d2; background: #1b2a30; border: 1px solid #34464e; border-radius: 100px; font-size: 12px; padding: 4px 9px; }
 .answer:not(:empty) { background: #152d29; padding: 10px; border-radius: 8px; }
 footer { font-size: 12px; color: var(--muted); text-align: center; padding: 25px 0; }

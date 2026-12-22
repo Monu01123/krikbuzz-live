@@ -82,6 +82,8 @@
         <section class="panel ask-panel" aria-labelledby="ask-heading">
           <div class="panel-head"><div><h2 id="ask-heading">Ask the match</h2><p>Answers from the live scorecard</p></div></div>
           <form class="inline-form" id="ask-form"><label class="sr-only" for="question">Question about the match</label><input id="question" maxlength="240" placeholder="Who is the top scorer?" required><button type="submit" class="button primary">Ask</button></form>
+          <button type="button" class="button subtle" id="ask-voice" hidden>Ask by voice</button>
+          <p class="message" id="voice-status" role="status"></p>
           <div class="suggestions" aria-label="Example questions"><button type="button" data-question="Who is the top scorer?">Top scorer</button><button type="button" data-question="What is the run rate?">Run rate</button><button type="button" data-question="What was the last ball?">Last ball</button></div>
           <p class="message answer" id="answer" role="status"></p>
         </section>

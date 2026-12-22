@@ -1,0 +1,91 @@
+const SAMPLE_RATE = 16_000;
+const MAX_SECONDS = 12;
+
+async function encodePcm(parts, mimeType) {
+  if (!parts.length) throw new Error('No audio was recorded. Try speaking again.');
+  const context = new AudioContext({ sampleRate: SAMPLE_RATE });
+  try {
+    const recorded = new Blob(parts, { type: mimeType });
+    const decoded = await context.decodeAudioData(await recorded.arrayBuffer());
+    const samples = decoded.getChannelData(0).subarray(0, SAMPLE_RATE * MAX_SECONDS);
+    const bytes = new ArrayBuffer(samples.length * 2);
+    const pcm = new DataView(bytes);
+    for (let index = 0; index < samples.length; index++) {
+      const value = Math.max(-1, Math.min(1, samples[index]));
+      pcm.setInt16(index * 2, value * (value < 0 ? 32768 : 32767), true);
+    }
+    return bytes;
+  } finally {
+    await context.close();
+  }
+}
+
+export function bindVoiceAsk({ button, status, transcribe, onQuestion }) {
+  const supported = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder && window.AudioContext);
+  let recorder = null;
+
+  function showStatus(text, error = false) {
+    status.textContent = text;
+    status.classList.toggle('error', error);
+  }
+
+  button.addEventListener('click', async () => {
+    if (recorder) {
+      button.disabled = true;
+      if (recorder.state === 'recording') recorder.stop();
+      return;
+    }
+    if (!navigator.onLine) {
+      showStatus('Reconnect to ask by voice.', true);
+      return;
+    }
+
+    button.disabled = true;
+    let microphone;
+    let limit;
+    try {
+      microphone = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+      recorder = new MediaRecorder(microphone);
+      const parts = [];
+      const finished = new Promise((resolve, reject) => {
+        recorder.addEventListener('dataavailable', event => {
+          if (event.data.size) parts.push(event.data);
+        });
+        recorder.addEventListener('stop', resolve, { once: true });
+        recorder.addEventListener('error', event => reject(event.error), { once: true });
+      });
+      recorder.start();
+      limit = setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop();
+      }, MAX_SECONDS * 1000);
+      button.dataset.recording = 'true';
+      button.textContent = 'Stop recording';
+      button.disabled = false;
+      showStatus('Listening. Ask a short question in English.');
+
+      await finished;
+      clearTimeout(limit);
+      for (const track of microphone.getTracks()) track.stop();
+      button.disabled = true;
+      button.dataset.recording = 'false';
+      button.textContent = 'Ask by voice';
+      showStatus('Transcribing on this device…');
+      const { question } = await transcribe(await encodePcm(parts, recorder.mimeType));
+      showStatus('');
+      onQuestion(question);
+    } catch (error) {
+      showStatus(error.name === 'NotAllowedError' ? 'Allow microphone access for this site to ask by voice.'
+        : error.name === 'NotFoundError' ? 'Connect a microphone to ask by voice.'
+          : error.message || 'Voice recording failed. Try again.', true);
+    } finally {
+      clearTimeout(limit);
+      for (const track of microphone?.getTracks() ?? []) track.stop();
+      recorder = null;
+      button.dataset.recording = 'false';
+      button.textContent = 'Ask by voice';
+      button.disabled = false;
+    }
+  });
+
+  return enabled => { button.hidden = !supported || !enabled; };
+}

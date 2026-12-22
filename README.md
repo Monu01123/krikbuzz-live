@@ -33,6 +33,7 @@ If the first request is loading the model, warm it with `ollama run qwen2.5:3b "
 | `LLM_TIMEOUT_MS` | Model request timeout. Defaults to 20 seconds for Ollama and 3.5 seconds for hosted inference. |
 | `REQUIRE_LLM=1` | Requires a provider configuration at startup. Run the AI acceptance test to verify inference. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seeds one admin on an unused email. Signup always creates a fan. Changing the env password after seeding does not rotate the stored password. |
+| `VOICE_MODEL_DIR` | Override the local English Whisper model directory. Defaults to `data/voice/whisper-tiny.en`. |
 
 Without a provider, the app uses scorecard commentary, deterministic question matching, and local keyword filtering. With a configured provider, an unavailable or invalid moderation response returns HTTP 503 so unreviewed messages stay out of the chat. All posted chat attempts count toward the five-per-ten-second user limit.
 
@@ -103,6 +104,23 @@ npm.cmd run verify:push
 
 The test uses installed Edge on Windows or Chrome, an isolated browser profile, and a temporary local match. It opts in, switches to another tab, verifies that the match tab is hidden, and bowls a dot followed by a wicket. It checks that only the wicket displays an alert and that disabling alerts removes the subscription. Set `PUSH_BROWSER_PATH` to choose another Chrome or Edge executable.
 
+### Ask the Match by voice
+
+```powershell
+npm.cmd run setup:voice
+npm.cmd start
+```
+
+Setup downloads the English Whisper Tiny model once. In a regular browser window, select **Ask by voice**, allow microphone access, and ask a short question. Select **Stop recording** or wait for the 12-second limit. The transcript appears in the question field and is submitted through the existing scorecard-grounded Ask route.
+
+The browser sends 16 kHz mono audio to the local Krikbuzz server. Audio stays in memory and the model transcribes it locally. On the recommended Ollama setup, the question classification and scorecard answer also run locally. [Sherpa-ONNX Whisper Tiny English model](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/whisper/tiny.en.html)
+
+```powershell
+npm.cmd run verify:voice
+```
+
+The test asks “Who is the top scorer?” through the browser's microphone capture path using a WAV fixture and checks that the answer matches a fixed delivery in SQLite. On Windows it creates the fixture with the installed speech synthesizer. Set `VOICE_TEST_WAV` to supply your own WAV of that question or `VOICE_BROWSER_PATH` to select a Chrome or Edge executable.
+
 ## API contract
 
 All match examples use `demo`. JSON POSTs take `Content-Type: application/json`. Protected routes take `Authorization: Bearer <token>`. Over numbers start at 1. Use the response's `window.innings` and `window.over` for predictions. The internal innings ID increases across exhibitions while the UI shows innings 1 or 2 within the current exhibition.
@@ -120,6 +138,7 @@ All match examples use `demo`. JSON POSTs take `Content-Type: application/json`.
 | `GET /api/matches/demo/leaderboard` | Ranked fans by points, then exact picks |
 | `POST /api/matches/demo/chat` | Fan token and `{"text":"Great over!"}`. Blocked posts return 422. Rate-limited posts return 429. |
 | `POST /api/matches/demo/ask` | `{"question":"Who is the top scorer?"}` → answer and, for supported questions, the sequence used |
+| `POST /api/matches/demo/transcribe` | 16 kHz mono signed PCM16 little-endian, `Content-Type: application/octet-stream` → `{"question":"..."}` |
 | `GET /api/matches/demo/push` | Public application-server key for the browser's push subscription |
 | `POST /api/matches/demo/push`, `DELETE /api/matches/demo/push` | Save or remove the opted-in browser subscription |
 | `POST /api/matches/demo/simulate` | Admin token. Immediately commits one delivery. |
@@ -157,4 +176,4 @@ A continuous 2.5-second simulator can make about 34,560 commentary requests per 
 
 Before submitting, rerun `verify:live` on the public HTTPS origin and verify that fresh deliveries transition to `commentarySource: "ai"`. Exercise the chat, predictions, moderation and Ask routes on that same origin. Keep the service available through judging.
 
-The current deployment path runs one app instance with SQLite. The local two-hub configuration verifies Redis fan-out. The bonus features implemented are the offline scorecard and wicket push notifications.
+The current deployment path runs one app instance with SQLite. The local two-hub configuration verifies Redis fan-out. The bonus features implemented are the offline scorecard, wicket push notifications, and voice Ask the Match.

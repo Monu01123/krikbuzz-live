@@ -10,6 +10,7 @@ import webPush from 'web-push';
 import { createAi } from '../src/ai.js';
 import { createApp } from '../src/server.js';
 import { openStore } from '../src/store.js';
+import { MAX_VOICE_BYTES } from '../src/voice.js';
 
 const single = { batRuns: 1, extraRuns: 0, wicket: false, kind: 'single' };
 
@@ -213,6 +214,18 @@ test('only committed wickets send alerts and expired push subscriptions are remo
   } finally {
     releasePush();
   }
+});
+
+test('voice uploads enforce the audio format and size even with no local speech model', async t => {
+  const { origin, call } = await runApp(t, { env: { VOICE_MODEL_DIR: join(tmpdir(), randomBytes(16).toString('hex')) } });
+  assert.equal((await call('/matches/demo/state')).voiceEnabled, false);
+  const url = origin + '/api/matches/demo/transcribe';
+  const request = (type, bytes) => fetch(url, {
+    method: 'POST', headers: { 'Content-Type': type }, body: bytes,
+  });
+  assert.equal((await request('application/json', '{}')).status, 415);
+  assert.equal((await request('application/octet-stream', Buffer.alloc(MAX_VOICE_BYTES + 2))).status, 413);
+  assert.equal((await request('application/octet-stream', Buffer.alloc(16000))).status, 503);
 });
 
 test('persistent storage restores the previous sequence instead of restarting it', async () => {
