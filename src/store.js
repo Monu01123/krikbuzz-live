@@ -162,7 +162,8 @@ export function openStore(path) {
       batting + ' finished on ' + runs + '/' + wickets + ' after ' + overs + ' overs.',
       best ? leaders.join(' and ') + (leaders.length > 1 ? ' shared' : ' led') + ' the innings with '
         + best.runs + ' runs.' : 'The batters scored no runs off the bat.',
-      batting + ' hit ' + fours + ' fours and ' + sixes + ' sixes.',
+      batting + ' hit ' + fours + (fours === 1 ? ' four' : ' fours') + ' and '
+        + sixes + (sixes === 1 ? ' six.' : ' sixes.'),
     ];
     db.prepare('INSERT INTO innings_summaries VALUES (?, ?, ?)').run(
       ball.innings, JSON.stringify(highlights), useAi ? 'pending' : 'scorecard');

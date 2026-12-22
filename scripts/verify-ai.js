@@ -3,8 +3,10 @@ import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
+import { MAX_OVERS } from '../src/cricket.js';
 import { createApp } from '../src/server.js';
 
+const dot = { batRuns: 0, extraRuns: 0, wicket: false, kind: 'dot' };
 const deliveries = [
   { batRuns: 4, extraRuns: 0, wicket: false, kind: 'four' },
   { batRuns: 0, extraRuns: 1, wicket: false, kind: 'wide' },
@@ -14,9 +16,9 @@ const deliveries = [
   { batRuns: 3, extraRuns: 0, wicket: false, kind: 'three' },
   { batRuns: 6, extraRuns: 0, wicket: false, kind: 'six' },
   { batRuns: 0, extraRuns: 1, wicket: false, kind: 'no-ball' },
-  { batRuns: 0, extraRuns: 0, wicket: false, kind: 'dot' },
+  dot,
 ];
-const fixtures = deliveries.values();
+const fixtures = [...deliveries, dot].values();
 const env = {
   ...process.env, LLM_PROVIDER: process.env.LLM_PROVIDER || 'ollama', REQUIRE_LLM: '1',
   ADMIN_EMAIL: '', ADMIN_PASSWORD: '',
@@ -123,6 +125,20 @@ try {
   assert.equal(injection.body.classifiedBy, 'scope-rule');
   assert.doesNotMatch(injection.body.answer, /999/);
   console.log('PASS injected number | blocked by the scope guard');
+
+  while (app.store.current().state.legalBalls < MAX_OVERS * 6 - 1) app.store.addBall(dot, false);
+  app.simulate();
+  const summary = await waitForFrame(frame => frame.type === 'innings-summary' && frame.summary.source === 'ai',
+    'AI innings summary');
+  const expected = [
+    'MUM finished on 18/1 after 5.0 overs.',
+    'Kabir Mehta led the innings with 7 runs.',
+    'MUM hit 1 four and 1 six.',
+  ];
+  assert.deepEqual([...summary.summary.highlights].sort(), expected.sort());
+  const saved = await call(base + '/state');
+  assert.deepEqual(saved.body.summary, summary.summary);
+  console.log('PASS innings summary | model selected the lead from three verified highlights | ' + summary.summary.highlights.join(' '));
 } finally {
   ws?.terminate();
   await app.close();

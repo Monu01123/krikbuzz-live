@@ -48,6 +48,8 @@ npm.cmd run verify:live -- http://127.0.0.1:3000
 
 `npm run verify:ai` starts an isolated in-memory match on a temporary local port and uses the configured model, with Ollama as its default. It covers all nine delivery outcomes and checks that each reaches WebSocket clients before its model-selected commentary, and that the commentary survives a replay. The model selects from sentences built from verified ball data, so an invented shot, dismissal method or score cannot enter the feed. The test also checks that ordinary cricket criticism passes, a targeted insult returns 422 and stays out of chat, a paraphrased top-scorer question returns the exact database result, and an unsupported question is refused.
 
+The AI check also finishes the fixture innings. It verifies that the model selects the lead from three scorecard highlights and that the summary reaches WebSocket clients and is saved.
+
 `npm run verify:live` measures three deliveries across 50 clients, disconnects a client, and verifies ordered WebSocket and HTTP replay. Run it against the eventual public HTTPS origin from a clock-synchronized machine.
 
 For the browser check, open two windows, create a fan, place a prediction, and wait for the next over to complete. Send chat and watch it appear in the other window. Ask **Who is the top scorer?**, then **What is the weather?**. Reload at a narrow viewport, go offline with developer tools, and reload again to see the cached score labelled offline. Re-enable the network to catch up.

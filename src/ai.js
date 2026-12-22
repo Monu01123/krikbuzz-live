@@ -76,15 +76,12 @@ export function createAi(env, request = fetch) {
     },
     async summarize(highlights) {
       const result = await complete(
-        'Arrange these three verified cricket innings highlights in editorial order, most interesting first. '
-        + 'Return only a JSON array containing each index 0, 1 and 2 exactly once. Never rewrite the facts.',
-        { highlights }, 20);
-      const indexes = JSON.parse(result);
-      if (!Array.isArray(indexes) || indexes.length !== 3 || new Set(indexes).size !== 3
-        || !indexes.every(index => Number.isInteger(index) && index >= 0 && index <= 2)) {
-        throw new Error('Invalid highlight order.');
-      }
-      return indexes.map(index => highlights[index]);
+        'Pick the most newsworthy of the three cricket innings highlights to lead the summary. '
+        + 'Answer with exactly 1, 2, or 3. These are the positions of the highlights in the list.',
+        { highlights }, 6);
+      if (!/^[1-3]$/.test(result)) throw new Error('Invalid lead highlight.');
+      const lead = Number(result) - 1;
+      return [highlights[lead], ...highlights.filter((_, index) => index !== lead)];
     },
     async moderate(text) {
       if (LOCAL_ABUSE.test(text.normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, ''))) return false;
