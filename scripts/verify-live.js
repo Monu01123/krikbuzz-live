@@ -6,8 +6,16 @@ const origin = args.find(argument => !argument.startsWith('--')) || 'http://127.
 const requireAi = args.includes('--require-ai');
 const requireVoice = args.includes('--require-voice');
 const api = new URL('/api/matches/demo/', origin);
-const health = await fetch(new URL('/api/health', origin), { signal: AbortSignal.timeout(10_000) });
-assert.equal((await health.json()).status, 'ok');
+const healthUrl = new URL('/api/health', origin);
+const clockBounds = [];
+for (let sample = 0; sample < 3; sample++) {
+  const started = Date.now();
+  const health = await fetch(healthUrl, { signal: AbortSignal.timeout(10_000) });
+  assert.equal((await health.json()).status, 'ok');
+  const serverTime = Number(health.headers.get('X-Krikbuzz-Time'));
+  if (Number.isSafeInteger(serverTime) && serverTime > 0) clockBounds.push(serverTime - started);
+}
+const offsetBound = clockBounds.length ? Math.min(...clockBounds) : 0;
 const snapshot = async () => (await fetch(new URL('state', api), { signal: AbortSignal.timeout(10_000) })).json();
 
 const sockets = [];
@@ -79,7 +87,7 @@ try {
     for (const client of clients) {
       const event = client.balls.find(ball => ball.seq === seq);
       assert.ok(event, 'A client missed sequence ' + seq);
-      const latency = event.received - event.createdAt;
+      const latency = event.received - event.createdAt + offsetBound;
       worst = Math.max(latency, worst);
       assert.ok(latency < 1000 && latency > -1000, 'Delivery missed its 1 s budget. Check clock sync too.');
     }
@@ -94,7 +102,8 @@ try {
   const replay = await (await fetch(new URL('balls?since=' + last, api))).json();
   assert.ok(replay.balls.length >= 2);
   assert.ok(replay.balls.every((ball, index) => ball.seq === last + index + 1));
-  console.log('PASS: 50 clients received 3 deliveries each. Slowest measured delivery: ' + worst + ' ms.');
+  console.log('PASS: 50 clients received 3 deliveries each. '
+    + (clockBounds.length ? 'Slowest delivery upper bound: ' : 'Slowest measured delivery: ') + worst + ' ms.');
   console.log('PASS: WebSocket reconnect replayed ' + reconnected.balls.filter(ball => !ball.live).length
     + ' missed deliveries in order before live; HTTP replay is contiguous.');
   console.log('AI provider configured: ' + aiEnabled);

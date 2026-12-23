@@ -259,7 +259,10 @@ export async function createApp({
         res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
         return res.end(content);
       }
-      if (method === 'GET' && path === '/api/health') return json(res, 200, { status: 'ok' });
+      if (method === 'GET' && path === '/api/health') {
+        res.setHeader('X-Krikbuzz-Time', String(Date.now()));
+        return json(res, 200, { status: 'ok' });
+      }
       if (method === 'GET' && path === '/api/matches') return json(res, 200, { matches: store.matches() });
       if (method === 'POST' && (path === '/api/auth/signup' || path === '/api/auth/login')) {
         store.takeRateLimit('auth', ip, 25, 60_000);

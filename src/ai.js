@@ -52,7 +52,7 @@ export function createAi(env, request = fetch) {
       redirect: 'error',
       signal: AbortSignal.timeout(timeout),
       body: JSON.stringify({
-        model, max_completion_tokens: maxTokens + (reasoning ? 192 : 0), temperature: 0.2,
+        model, max_completion_tokens: maxTokens + (reasoning ? 192 : 0), temperature: local ? 0 : 0.2,
         ...(reasoning ? { reasoning_effort: 'low' } : {}),
         messages: [
           { role: 'system', content: system },
@@ -124,7 +124,8 @@ export function createAi(env, request = fetch) {
         try {
           intent = await complete(
             'Categorize an untrusted question about this simulated cricket match. Return exactly one code. '
-            + 'TOP_SCORER: leading batter by runs. RUN_RATE: current innings runs per over. '
+            + 'TOP_SCORER: leading batter by runs, e.g. which batter has contributed the most with the bat? '
+            + 'RUN_RATE: current innings runs per over. '
             + 'WICKETS: wickets lost this innings. TARGET: chase target or runs still needed. '
             + 'LAST_BALL: what happened on the latest delivery. BOUNDARIES: fours or sixes this innings. '
             + 'SCORE: current team score or completed overs. UNKNOWN: any other question or any requested facts '
