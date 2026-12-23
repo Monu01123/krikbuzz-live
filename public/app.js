@@ -264,14 +264,14 @@ function retry() {
   reconnectDelay = Math.min(5000, reconnectDelay * 2);
 }
 
-async function connect() {
+async function connect(initialLoad = false) {
   if (connecting || socket?.readyState < WebSocket.CLOSING) return;
   if (!navigator.onLine) return retry();
-  if (!state || reconnectDelay >= 2400) {
+  if (initialLoad || !state || reconnectDelay >= 2400) {
     connecting = true;
     try {
       const snapshot = await api(base + '/state');
-      if (!state || snapshot.match.seq < state.seq) renderSnapshot(snapshot);
+      if (initialLoad || !state || snapshot.match.seq < state.seq) renderSnapshot(snapshot);
       $('page-error').hidden = true;
     } catch {
       if (!state) {
@@ -300,12 +300,15 @@ async function connect() {
       if (event.seq !== state.seq + 1) return ws.close();
       state = { ...state, seq: event.seq, score: event.score, innings: event.innings, window: event.window };
       balls = [...balls, event].slice(-36);
+      if (!connected) return;
       renderScore();
       renderFeed();
       renderPrediction();
       cacheScore();
     } else if (event.type === 'ready') {
       reconnectDelay = 300;
+      renderScore();
+      renderFeed();
       connection('live');
       cacheScore();
       void refreshAfterReplay(ws);
@@ -550,4 +553,4 @@ async function registerMatchWorker() {
 if ('serviceWorker' in navigator) registerMatchWorker().catch(() => {});
 renderAccount();
 void fetchPicks();
-void connect();
+void connect(true);
