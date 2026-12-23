@@ -52,7 +52,8 @@ services:
       - "${HTTP_BIND:-127.0.0.1:3080}:80"
       - "${HTTPS_BIND:-127.0.0.1:3443}:443"
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${CADDY_CONFIG:-./deploy/Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ./deploy/proxy.caddy:/etc/caddy/proxy.caddy:ro
       - certificates:/data
       - caddy-config:/config
     depends_on:
