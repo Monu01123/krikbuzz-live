@@ -81,15 +81,17 @@ try {
   if (requireVoice) assert.equal(voiceEnabled, true, 'The deployed app must load the speech model files.');
   const clients = Array.from({ length: 50 }, () => connect(match.seq));
   await waitFor(() => clients.every(client => client.ready()), clients);
-  const sharedStart = clients[0].balls.filter(ball => ball.live).at(-1)?.seq ?? match.seq;
+  const sharedStart = Math.max(match.seq, ...clients.map(client => client.balls.at(-1)?.seq ?? match.seq));
   await waitFor(() => clients.every(client => client.balls.some(ball => ball.seq >= sharedStart + 3)), clients);
   for (let seq = sharedStart + 1; seq <= sharedStart + 3; seq++) {
     for (const client of clients) {
       const event = client.balls.find(ball => ball.seq === seq);
       assert.ok(event, 'A client missed sequence ' + seq);
+      assert.equal(event.live, true, 'Latency must be measured on a live delivery.');
       const latency = event.received - event.createdAt + offsetBound;
       worst = Math.max(latency, worst);
-      assert.ok(latency < 1000 && latency > -1000, 'Delivery missed its 1 s budget. Check clock sync too.');
+      assert.ok(latency < 1000 && latency > -1000,
+        'Sequence ' + seq + ' had a delivery time of ' + latency + ' ms. Check the network and clock sync.');
     }
   }
   const last = clients[0].balls.at(-1).seq;
