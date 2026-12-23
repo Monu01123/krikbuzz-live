@@ -1,0 +1,16 @@
+{
+	default_sni {$PUBLIC_SITE}
+}
+
+{$PUBLIC_SITE} {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+	import proxy.caddy
+}
+
+{$PUBLIC_HOSTNAME} {
+	import proxy.caddy
+}

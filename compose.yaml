@@ -48,6 +48,7 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_SITE: ${PUBLIC_SITE:-http://127.0.0.1}
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:-}
     ports:
       - "${HTTP_BIND:-127.0.0.1:3080}:80"
       - "${HTTPS_BIND:-127.0.0.1:3443}:443"

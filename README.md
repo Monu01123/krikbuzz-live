@@ -193,6 +193,8 @@ The setup containers finish after the downloads. The proxy, both hubs, Redis, an
 
 If you don't have a domain, set `PUBLIC_SITE` to the VM's public IPv4 address and `CADDY_CONFIG=./deploy/Caddyfile.ip` in `.deploy.env`. Caddy requests and renews a short-lived IP certificate from Let's Encrypt. Keep the public address assigned through judging and verify the `https://` link in a fresh browser. [Let's Encrypt IP certificates](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability/)
 
+To add a submission hostname to an existing IP deployment, point its DNS A record at the VM. Set `PUBLIC_HOSTNAME` to that name and `CADDY_CONFIG=./deploy/Caddyfile.ip-and-hostname`, then recreate only the proxy with `docker compose --env-file .deploy.env up -d --no-deps proxy`. Both HTTPS origins use the same match data. Returning fans can sign in and subscribe to push again on the new origin.
+
 If you need to use a public HTTPS tunnel from the VM, set `PUBLIC_SITE=:80`, `HTTP_BIND=127.0.0.1:3080`, and `HTTPS_BIND=127.0.0.1:3443`. A persistent tunnel can forward to port 3080 on that VM. Check the final public hostname before submitting. [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel)
 
 Verify the submitted URL from a separate network while the VM is running:
