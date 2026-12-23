@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 
-const origin = process.argv[2] || 'http://127.0.0.1:3000';
+const args = process.argv.slice(2);
+const origin = args.find(argument => !argument.startsWith('--')) || 'http://127.0.0.1:3000';
+const requireAi = args.includes('--require-ai');
+const requireVoice = args.includes('--require-voice');
 const api = new URL('/api/matches/demo/', origin);
 const health = await fetch(new URL('/api/health', origin), { signal: AbortSignal.timeout(10_000) });
 assert.equal((await health.json()).status, 'ok');
@@ -37,8 +40,37 @@ async function waitFor(predicate, clients) {
   }
 }
 
+async function verifyHostedAi(firstSeq, lastSeq) {
+  const deadline = Date.now() + 30_000;
+  const expected = lastSeq - firstSeq + 1;
+  while (Date.now() < deadline) {
+    const { balls } = await snapshot();
+    const checked = balls.filter(ball => ball.seq >= firstSeq && ball.seq <= lastSeq);
+    assert.ok(checked.every(ball => ball.commentarySource !== 'scorecard'),
+      'A fresh ball fell back to scorecard commentary. Check Ollama and its logs.');
+    if (checked.filter(ball => ball.commentarySource === 'ai').length === expected) break;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  assert.ok(Date.now() < deadline, 'AI commentary did not catch up with the live balls.');
+
+  const response = await fetch(new URL('ask', api), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question: 'Which batter has contributed the most with the bat?' }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  assert.equal(response.status, 200);
+  const answer = await response.json();
+  assert.equal(answer.classifiedBy, 'ai', 'The paraphrased question did not use the AI classifier.');
+  assert.equal(answer.source, 'scorecard');
+  assert.ok(Number.isSafeInteger(answer.seq) && answer.seq >= lastSeq, 'The answer was not grounded in the reported match.');
+  console.log('PASS: fresh balls received AI commentary and AI Ask returned a scorecard-grounded answer.');
+}
+
 try {
-  const { match, aiEnabled } = await snapshot();
+  const { match, aiEnabled, voiceEnabled } = await snapshot();
+  if (requireAi) assert.equal(aiEnabled, true, 'The deployed app must configure an AI provider.');
+  if (requireVoice) assert.equal(voiceEnabled, true, 'The deployed app must load the speech model files.');
   const clients = Array.from({ length: 50 }, () => connect(match.seq));
   await waitFor(() => clients.every(client => client.ready()), clients);
   const sharedStart = clients[0].balls.filter(ball => ball.live).at(-1)?.seq ?? match.seq;
@@ -66,6 +98,8 @@ try {
   console.log('PASS: WebSocket reconnect replayed ' + reconnected.balls.filter(ball => !ball.live).length
     + ' missed deliveries in order before live; HTTP replay is contiguous.');
   console.log('AI provider configured: ' + aiEnabled);
+  if (requireAi) await verifyHostedAi(sharedStart + 1, sharedStart + 3);
+  if (requireVoice) console.log('PASS: speech model is installed on the deployment.');
 } finally {
   for (const socket of sockets) socket.terminate();
 }

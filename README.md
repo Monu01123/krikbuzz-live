@@ -173,10 +173,40 @@ Lock down the 38 points for realtime and AI early. The offline scorecard and thr
 
 ## Prepare the public link
 
+### One Linux VM with local inference
+
+Use `compose.yaml` on a Linux VM you can keep running during judging. The VM runs Caddy, Redis, two Krikbuzz hubs, and Ollama. Hub A owns the simulator. Both hubs share SQLite and its push identity on a named volume. Redis and Ollama stay private to the stack. Setup services download the speech and language models once and save them in volumes.
+
+For a zero-budget AWS deployment, confirm that Billing shows an active **Free account plan** with enough credits and time remaining to cover judging. The Free Plan ends after six months or when credits run out, whichever comes first. AWS lists `m7i-flex.large` (2 vCPUs, 8 GiB of memory) and `gp3` storage as Free Tier eligible for qualifying accounts. Verify eligibility in your chosen region before launching, and run the public checks below to measure CPU inference on that instance. [AWS Free Plan terms](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) · [EC2 Free Tier eligibility](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) · [M7i-flex specifications](https://aws.amazon.com/ec2/instance-types/m7i/)
+
+1. Install Docker Engine and the Compose plugin on the VM. Copy this source checkout to the VM. [Docker Engine installation](https://docs.docker.com/engine/install/)
+2. Copy `deploy/vm.env.example` to `.deploy.env`. Set `PUBLIC_SITE` to a hostname pointing at the VM. Set a unique admin email and password, and a contact URI for `PUSH_SUBJECT`. Use ports 80 and 443 for Caddy and allow them through the VM firewall. [Caddy HTTPS setup](https://caddyserver.com/docs/automatic-https)
+3. From the checkout, start the stack. The first run needs internet access to download the model files.
+
+```sh
+docker compose --env-file .deploy.env up -d --build
+docker compose --env-file .deploy.env ps -a
+docker compose --env-file .deploy.env logs --tail=80 proxy hub-a hub-b ollama pull-model setup-voice
+```
+
+The setup containers finish after the downloads. The proxy, both hubs, Redis, and Ollama should continue running. Keep the named volumes when restarting or deploying a new version to preserve match data and push subscriptions.
+
+If you need to use a public HTTPS tunnel from the VM, set `PUBLIC_SITE=:80`, `HTTP_BIND=127.0.0.1:3080`, and `HTTPS_BIND=127.0.0.1:3443`. A persistent tunnel can forward to port 3080 on that VM. Check the final public hostname before submitting. [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel)
+
+Verify the submitted URL from a separate network while the VM is running:
+
+```sh
+npm run verify:live -- https://YOUR-PUBLIC-URL --require-ai --require-voice
+```
+
+Then use a fresh browser to sign up, make a prediction, check that chat moderation rejects an abusive message, and try voice Ask, offline reload, and wicket alerts. Watch the deployed AI commentary for several overs to check that the VM keeps up with the simulator.
+
+### Single-instance hosted provider option
+
 A Render Blueprint and Dockerfile are included. The Blueprint asks for provider and admin secrets through the host, uses one always-running service and mounts a persistent disk for SQLite. Use a repository with this project at its root, import the Blueprint, and set the secrets in the host's environment settings. The supplied Render configuration uses paid compute and disk. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Persistent disks](https://render.com/docs/disks) · [WebSocket requirements](https://render.com/docs/websocket)
 
 A continuous 2.5-second simulator can make about 34,560 commentary requests per day before chat, Q&A, or innings summaries. Verify the provider account's request and token limits and budget. Allow some headroom for delayed responses. [Groq rate limits](https://console.groq.com/docs/rate-limits) · [Groq chat compatibility](https://console.groq.com/docs/openai)
 
 Before submitting, rerun `verify:live` on the public HTTPS origin and verify that fresh deliveries transition to `commentarySource: "ai"`. Exercise the chat, predictions, moderation and Ask routes on that same origin. Keep the service available through judging.
 
-The current deployment path runs one app instance with SQLite. The local two-hub configuration verifies Redis fan-out. The bonus features implemented are the offline scorecard, wicket push notifications, and voice Ask the Match.
+The Render Blueprint runs one app instance with SQLite. The VM Compose configuration uses the shared-file Redis topology. The bonus features implemented are the offline scorecard, wicket push notifications, and voice Ask the Match.

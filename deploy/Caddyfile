@@ -1,0 +1,8 @@
+{$PUBLIC_SITE} {
+    reverse_proxy ollama:3000 ollama:3001 {
+        lb_policy round_robin
+        health_uri /api/health
+        health_interval 5s
+        health_timeout 2s
+    }
+}
