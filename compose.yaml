@@ -107,7 +107,13 @@ services:
   pull-model:
     image: ollama/ollama:${OLLAMA_VERSION:-0.40.24}
     network_mode: service:ollama
-    command: ["pull", "${LLM_MODEL:-qwen2.5:3b}"]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        ollama show "$$LLM_MODEL" >/dev/null 2>&1 || ollama pull "$$LLM_MODEL"
+        ollama run "$$LLM_MODEL" "Reply with only the digit 1." >/dev/null
+    environment:
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
     depends_on:
       ollama:
         condition: service_healthy

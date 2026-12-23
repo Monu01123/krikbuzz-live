@@ -72,10 +72,11 @@ export function createAi(env, request = fetch) {
     async commentary(ball) {
       const options = commentaryOptions(ball);
       const facts = { outcome: ball.kind, options };
-      const line = await complete(
-        'Select the clearest live cricket commentary sentence for this delivery. '
-        + 'Reply with one sentence copied from options exactly. Do not add or rewrite any words.',
-        facts, 36);
+      const line = local
+        ? await complete('Choose the best cricket commentary option. Output only 1, 2, or 3 for its position.', facts, 6)
+        : await complete('Select the clearest live cricket commentary sentence for this delivery. '
+          + 'Reply with one sentence copied from options exactly. Do not add or rewrite any words.', facts, 36);
+      if (/^[1-3]$/.test(line)) return options[Number(line) - 1];
       if (options.includes(line)) return line;
       const choice = await complete(
         'Pick the clearest option for this ball. Output exactly 1, 2, or 3 for its position in options.',
