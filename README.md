@@ -1,10 +1,23 @@
 # Krikbuzz Live
 
-A mobile-first cricket match centre for the Round 2 full-stack challenge. Mumbai and Chennai play a continuous loop of five-over exhibitions. Match ID `demo` stays the same. The simulator delivers a ball every 2.5 seconds, and sequence numbers keep increasing across overs, innings, exhibitions and process restarts.
+[**Watch the live match**](https://krikbuzz.freemyip.com/) · [Architecture](ARCHITECTURE.md) · [API contract](#api-contract) · [Run locally](#run-it-locally) · [Tests](#verify)
+
+Krikbuzz Live is a mobile-first cricket match centre. Follow Mumbai vs Chennai, predict the next over, join moderated fan chat and ask the scorecard a question by text or voice.
+
+The simulator bowls every 2.5 seconds in a continuous series of five-over matches. The match ID stays `demo`. Sequence numbers keep increasing across overs, innings, exhibitions and restarts so fans can catch up after a lost connection.
+
+## Try the public demo
+
+1. Open the match in two windows. Take one offline for a few deliveries, then reconnect without refreshing. In the browser's Network panel, the new WebSocket receives missed balls before `ready` and the next live delivery.
+2. Create a fan account to predict an open over and post in chat. Watch the leaderboard update after six legal balls. Chat and display names are public.
+3. Ask **Which batter has contributed the most with the bat?** and then **What is the weather?**. The first question exercises the model classifier. The second asks for information the scorecard cannot supply.
+4. Expand **Latest completed innings** for three highlights. Try **Ask by voice** or **Enable wicket alerts** in a supported browser. After an online visit, reload offline to read the saved score.
+
+The public deployment runs two Node.js WebSocket hubs on one AWS EC2 machine behind Caddy. The hubs share a SQLite database, use Redis Pub/Sub for event notifications and run inference on the server with Ollama and Whisper. See [how a ball reaches both hubs](ARCHITECTURE.md#one-delivery-from-start-to-finish).
 
 ## Run it locally
 
-Use Node.js 22.16 or later and npm.
+Use Node.js 22.16 or later and npm. The examples use Windows PowerShell. On Linux or macOS, use `npm` in place of `npm.cmd`.
 
 ```powershell
 npm.cmd ci
@@ -51,7 +64,13 @@ npm.cmd run verify:live -- http://127.0.0.1:3000
 
 The AI check also finishes the fixture innings. It verifies that the model selects the lead from three scorecard highlights and that the summary reaches WebSocket clients and is saved.
 
-`npm run verify:live` measures three deliveries across 50 clients, disconnects a client, and verifies ordered WebSocket and HTTP replay. Run it against the eventual public HTTPS origin from a clock-synchronized machine.
+`npm run verify:live` waits for all 50 clients to be ready, measures three common live deliveries, disconnects one client and checks ordered WebSocket and HTTP replay. To check the public deployment from a clock-synchronized machine, run
+
+```sh
+npm run verify:live -- https://krikbuzz.freemyip.com --require-ai --require-voice
+```
+
+The AI flag checks fresh commentary and a paraphrased question. The voice flag checks model availability. The separate browser test below exercises audio capture and transcription.
 
 For the browser check, open two windows, create a fan, place a prediction, and wait for the next over to complete. Send chat and watch it appear in the other window. Ask **Who is the top scorer?**, then **What is the weather?**. Reload at a narrow viewport, go offline with developer tools, and reload again to see the cached score labelled offline. Re-enable the network to catch up.
 
@@ -113,7 +132,7 @@ npm.cmd start
 
 Setup downloads the English Whisper Tiny model once. The **Ask by voice** shortcut beside the match title jumps to the microphone button. Select the button there, allow microphone access, and ask a short question. Select **Stop recording** or wait for the 12-second limit. The transcript appears in the question field and is submitted through the existing scorecard-grounded Ask route. If an in-app browser blocks microphone access, open the local match URL in a regular Chrome or Edge window.
 
-The browser sends 16 kHz mono audio to the local Krikbuzz server. Audio stays in memory and the model transcribes it locally. On the recommended Ollama setup, the question classification and scorecard answer also run locally. [Sherpa-ONNX Whisper Tiny English model](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/whisper/tiny.en.html)
+The browser sends 16 kHz mono audio to the Krikbuzz server. On the public demo, the AWS server transcribes the recording in memory. The application does not save the audio to the database. The transcript follows the same question and answer path as a typed question. [Sherpa-ONNX Whisper Tiny English model](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/whisper/tiny.en.html)
 
 Wait for **Listening** before speaking. The app shows the raw transcript and a corrected question for a few known cricket mishearings, such as “done rate” becoming “run rate”. You can edit the question before asking again.
 
@@ -148,36 +167,11 @@ All match examples use `demo`. JSON POSTs take `Content-Type: application/json`.
 
 Events for commentary, chat, leaderboard and innings summaries have their own `type`. Only `type: "ball"` advances the replay cursor. A prediction earns 10 points for the correct bucket, three for either adjacent bucket, and zero otherwise. The first delivery of an over closes the prediction window, including a wide or no-ball. Predictions for an incomplete over or an unplayed over are void when the innings finishes.
 
-## Walkthrough
+## Deployment
 
-| Time | Demonstrate | Code to understand |
-| --- | --- | --- |
-| 0–4 min | Show a delivery, a wide, and the scoreboard on a phone viewport | `cricket.js` keeps legal deliveries separate from runs and calculates run rate from legal balls. |
-| 4–8 min | Disconnect one client while another stays live. Show its cursor and ordered replay on reconnect. | `store.js` commits the ball and score in one transaction. `server.js` reads the range after the cursor in batches of 128. The final tail check and live registration happen in one JavaScript turn. |
-| 8–11 min | Sign up, submit a pick twice, then watch a completed over settle. | The SQLite primary key enforces one pick per user, innings and over. The transaction checks the window and writes the prediction. The delivery transaction settles the over. |
-| 11–15 min | Ask for the top scorer, then ask a question outside the match. Post one allowed chat message and one blocked message. | `ai.js` classifies questions into approved queries. Numbers and player names come from SQLite. Commentary reads only delivery facts and reaches fans in a separate event. |
-| 15–18 min | Show the two-hub Redis test and discuss load. | At 100,000 fans, per-socket buffers, outbound bandwidth and reconnect bursts matter first. Each current hub caps sessions at 1,000. Keep one simulator and use shared Postgres for replay when the hubs move to separate machines. |
-| 18–20 min | Show offline reload and explain which conditions you verified. | The worker caches the public shell. The browser caches the last scorecard locally and resumes from the saved sequence. |
+### Two hubs on a single Linux VM
 
-## Five-session plan for Round 2
-
-| Session | Focus | Exit check |
-| --- | --- | --- |
-| 1 | Score engine, API contract, recurring simulator and persistent state | Confirm wides and no-balls add runs without advancing the over. Restart the process and check that the sequence continues. |
-| 2 | WebSocket, reconnect and initial deployment | Pass the local 50-client script. Once hosting is approved, get HTTPS and WSS working against the public URL early. |
-| 3 | Auth, predictions and chat | Prove a fan cannot simulate. Race two picks, test a late pick, check 10/3/0 scoring, and show chat rejection and rate limiting. |
-| 4 | Real provider, grounded answers and mobile UI | Verify live AI commentary, allowed and blocked chat, exact top-scorer answers, refusal, and cached offline scorecard. |
-| 5 | Submission and walkthrough rehearsal | Re-run the 50-client test on public HTTPS, inspect the site from a second network, and rehearse the walkthrough with the code open. |
-
-Lock down the 38 points for realtime and AI early. The offline scorecard and three innings highlights are implemented. Give additional bonus work time only after the public acceptance checks pass.
-
-## Prepare the public link
-
-### One Linux VM with local inference
-
-Use `compose.yaml` on a Linux VM you can keep running during judging. The VM runs Caddy, Redis, two Krikbuzz hubs, and Ollama. Hub A owns the simulator. Both hubs share SQLite and its push identity on a named volume. Redis and Ollama stay private to the stack. Setup services download the speech and language models once and save them in volumes.
-
-For a zero-budget AWS deployment, confirm that Billing shows an active **Free account plan** with enough credits and time remaining to cover judging. The Free Plan ends after six months or when credits run out, whichever comes first. AWS lists `m7i-flex.large` (2 vCPUs, 8 GiB of memory) and `gp3` storage as Free Tier eligible for qualifying accounts. Verify eligibility in your chosen region before launching, and run the public checks below to measure CPU inference on that instance. [AWS Free Plan terms](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) · [EC2 Free Tier eligibility](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) · [M7i-flex specifications](https://aws.amazon.com/ec2/instance-types/m7i/)
+[Compose](compose.yaml) runs Caddy, Redis, two Krikbuzz hubs and Ollama. Hub A owns the simulator. Both hubs share SQLite and the push identity on a named volume. Setup containers download the speech and language models once. Keep real configuration files, push keys and databases out of Git.
 
 1. Install Docker Engine and the Compose plugin on the VM. Copy this source checkout to the VM. [Docker Engine installation](https://docs.docker.com/engine/install/)
 2. Copy `deploy/vm.env.example` to `.deploy.env`. Set `PUBLIC_SITE` to a hostname pointing at the VM. Set a unique admin email and password, and a contact URI for `PUSH_SUBJECT`. Use ports 80 and 443 for Caddy and allow them through the VM firewall. [Caddy HTTPS setup](https://caddyserver.com/docs/automatic-https)
@@ -195,15 +189,7 @@ If you don't have a domain, set `PUBLIC_SITE` to the VM's public IPv4 address an
 
 To add a submission hostname to an existing IP deployment, point its DNS A record at the VM. Set `PUBLIC_HOSTNAME` to that name and `CADDY_CONFIG=./deploy/Caddyfile.ip-and-hostname`, then recreate only the proxy with `docker compose --env-file .deploy.env up -d --no-deps proxy`. Both HTTPS origins use the same match data. Returning fans can sign in and subscribe to push again on the new origin.
 
-If you need to use a public HTTPS tunnel from the VM, set `PUBLIC_SITE=:80`, `HTTP_BIND=127.0.0.1:3080`, and `HTTPS_BIND=127.0.0.1:3443`. A persistent tunnel can forward to port 3080 on that VM. Check the final public hostname before submitting. [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel)
-
-Verify the submitted URL from a separate network while the VM is running:
-
-```sh
-npm run verify:live -- https://YOUR-PUBLIC-URL --require-ai --require-voice
-```
-
-Then use a fresh browser to sign up, make a prediction, check that chat moderation rejects an abusive message, and try voice Ask, offline reload, and wicket alerts. Watch the deployed AI commentary for several overs to check that the VM keeps up with the simulator.
+Verify a deployment from another network using the [live test](#verify) with your own origin. Check that the sequence advances and that fresh deliveries receive AI commentary. The health endpoint alone only confirms that HTTP requests are being served.
 
 ### Single-instance hosted provider option
 
@@ -211,6 +197,4 @@ A Render Blueprint and Dockerfile are included. The Blueprint asks for provider 
 
 A continuous 2.5-second simulator can make about 34,560 commentary requests per day before chat, Q&A, or innings summaries. Verify the provider account's request and token limits and budget. Allow some headroom for delayed responses. [Groq rate limits](https://console.groq.com/docs/rate-limits) · [Groq chat compatibility](https://console.groq.com/docs/openai)
 
-Before submitting, rerun `verify:live` on the public HTTPS origin and verify that fresh deliveries transition to `commentarySource: "ai"`. Exercise the chat, predictions, moderation and Ask routes on that same origin. Keep the service available through judging.
-
-The Render Blueprint runs one app instance with SQLite. The VM Compose configuration uses the shared-file Redis topology. The bonus features implemented are the offline scorecard, wicket push notifications, and voice Ask the Match.
+The Render configuration runs a single app instance. Use the VM deployment above for two hubs, Redis and server-hosted inference.
